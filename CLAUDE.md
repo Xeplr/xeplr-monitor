@@ -1,30 +1,51 @@
-# xeplr-monitor
+# xeplr-monitor — map
 
-A xeplr app (made with `@xeplr/cli`): `api/` (Node, `@xeplr/base-apis`, sign-in by `@xeplr/auth`) and `ui/` (React + Vite, `@xeplr/ui-account`). It shows the server itself (**Home**: memory in GB, CPU, disks, uptime) and shows and controls its systemd services (**Monitor**). Both pages are `@xeplr/ui-monitor`'s (`ServerPage`, `MonitorPage`). It also **backs up databases and its own data folder to S3** with `@xeplr/backups` (`backup-database`, `backup-folder`), run by `@xeplr/jobs` (`api/lib/jobs.js`; the **Jobs** page, `@xeplr/ui-jobs`), with the logins on **Backup connections** (`ConnectionsPage`; the package's router at `/api/monitor/connections`, encrypted, never in a job). The sample forms and flows the CLI generates were removed.
-
-Read README.md first: how it works, who may do what, the deploy.
+A xeplr app (made with `@xeplr/cli`): `api/` (Node, `@xeplr/base-apis`, sign-in by `@xeplr/auth`) and
+`ui/` (React + Vite, `@xeplr/ui-account`). **Home** shows the server (memory GB, CPU, disks, uptime);
+**Monitor** shows and controls systemd services; **Backup connections** + **Jobs** back up databases
+and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The pages are
+`@xeplr/ui-monitor`'s / `@xeplr/ui-jobs`' — this app only mounts them. Read README.md first (how it works, who may do what, the deploy).
 
 ## Where things are
+- `api/bin/www` — boot: connection check, `checkEnv`, `registerApplication('xeplr-monitor')`, own migrations, `db/setup`, `lib/jobs.start()`, `app()`
+- `api/app.js` — `buildApp()`: `createApp` with `auth.publicPaths: ['/health']`
+- `api/routes/index.js` — `/health` (public), `/`, `/whoami`, `/api/monitor/connections` (`@xeplr/backups` router, audited), `/api/monitor` (`routes/monitor.js`), `/api` (`@xeplr/jobs` router, `requireApi('List jobs')`…)
+- `api/routes/monitor.js` — `API` name map + `requireApi()` per route: `/settings`, `/host`, `/services` CRUD, `/services/:unit/:action`, `/logs`, `/logs/live` (SSE), `/audit`; `change()` writes the audit row
+- `api/lib/systemd.js` — `status`, `act`, `logs`, `follow`, `processes`, `unitName()` check; `run()` = execFile argument lists, never a shell
+- `api/lib/host.js` — `stats()` from `/proc` + `statfs` (`meminfo`, `memoryOf`, `cpuUse`, `disks`)
+- `api/lib/services.js` — watched services + audit (`all`, `add`, `edit`, `remove`, `audit`, `recentAudit`); `api/models/index.js` — `MonitoredService`, `MonitorAudit`
+- `api/lib/jobs.js` — `migrate()` (DB_JOBS made + jobs' migrations, backups' table in DB_API), `start()`: `jobs.init({defaultActions:false, resolveConnection: backups.resolveConnection})`, `backups.register(jobs)`, `startScheduler({intervalMs:10000})`
+- `api/migrations/` (own tables), `api/migrations-auth/` (`apis`/`menus` rows + role grants), `api/env.required.js`
+- `ui/src/App.jsx` — routes `/home`, `/monitor`, `/connections`, ui-jobs pages; `drawerItems` by key; `ui/src/api/monitor.js` — `createMonitorApi({fetch: authFetch, stream: authEventStream, base:'/api/monitor'})`; `ui/pages.json` — web-only pages with reasons
+- `deploy/deploy.js` (questions, on a laptop), `deploy/install.sh` (as root, on the server), `deploy/settings.cjs` (writes `production.env`), `deploy/control.sh` (the one sudo command)
 
-| Change | Where |
-|---|---|
-| a route | `api/routes/monitor.js` — with `requireApi('<name>')`, AND the `apis` row (name, group) plus its role grants in a new `api/migrations-auth/000N_*.sql`, in the same change. Add the name to the `API` map; `api/test/apiRoleMappings.test.cjs` fails otherwise |
-| how a service is read or controlled | `api/lib/systemd.js` (never a shell: argument lists only, names checked by `unitName`) |
-| the backups: what a run does, the logins | `@xeplr/backups` (its own repo: the actions, the logins, the router) — changed there and released first; dumping, archiving and uploading are `@xeplr/actions`' (`db-dump`, `folder-archive`, `s3-upload`). This app only starts jobs with them (`api/lib/jobs.js`) and mounts the router (`api/routes/index.js`) |
-| the server's own numbers (Home) | `api/lib/host.js` (`/proc`, `statfs` — the numbers `free` and `df` show) |
-| the watched services, the audit log | `api/lib/services.js`, `api/models/`, a new `api/migrations/000N_*.sql` (never edit an applied one) |
-| what the page shows or does | `@xeplr/ui-monitor` (its own repo: model, controllers, designs) — not here. This app only mounts it (`ui/src/pages/Monitor.jsx`) |
-| a side-rail item | `ui/src/App.jsx` `drawerItems` by **key**, with an icon and a path, and its `menus` row in `migrations-auth` (the same key, exactly — unknown keys are dropped silently) |
-| production settings | `deploy/settings.cjs` (what the server's `production.env` holds) and `api/production.env.example` (every name, no values) — keep them the same |
-| the install on a server | `deploy/install.sh` (as root, on the server) and `deploy/deploy.js` (the questions, on a laptop) |
+## Flow
+UI page (`@xeplr/ui-monitor`) → `ui/src/api/monitor.js` → `/api/monitor/services/:unit/restart` → `requireApi(API.control)` → `systemd.act()` → `sudo -n` + `MONITOR_CONTROL_COMMAND` (`/usr/local/libexec/xeplr-monitor-control`, set by `deploy/settings.cjs`; `deploy/control.sh` re-checks) → `services.audit()`. `MONITOR_SUDO` = actions | all | none (`systemd.configure()`, called in `routes/monitor.js`).
+Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-database` / `backup-folder` (`@xeplr/backups`) → `db-dump` / `folder-archive` / `s3-upload` (`@xeplr/actions`).
 
-## Rules
+## To change X, edit Y
+- A route → `api/routes/monitor.js` with `requireApi('<name>')` + name in `API`, AND its `apis` row (name, group) + role grants in a new `api/migrations-auth/000N_*.sql`, same change (`apiRoleMappings.test.cjs` fails otherwise)
+- How a service is read or controlled → `api/lib/systemd.js` (names checked by `unitName`)
+- Backups (what a run does, the logins, the router) → `@xeplr/backups` repo, released first; this app only starts jobs (`api/lib/jobs.js`) and mounts the router (`api/routes/index.js`)
+- Home numbers → `api/lib/host.js` (match what `free`/`df` show)
+- Watched services / audit log tables → `api/lib/services.js`, `api/models/`, new `api/migrations/000N_*.sql` (never edit an applied one)
+- What a page shows or does → `@xeplr/ui-monitor` repo, not here (`ui/src/pages/*.jsx` only mount it)
+- A side-rail item → `ui/src/App.jsx` `drawerItems` by **key** + its `menus` row in `migrations-auth` (same key exactly — unknown keys are dropped silently)
+- Production settings → `deploy/settings.cjs` and `api/production.env.example` (every name, no values) — keep them the same
+- The install → `deploy/install.sh`, `deploy/deploy.js`
 
-- **Every route has its `apis` row, group and role grants in the same change.** Super Admin and CompanyAdmin get everything; Admin everything; Editor view + control; Creator and Viewer view.
-- **sudoers allows one command**, `deploy/control.sh` installed as `/usr/local/libexec/xeplr-monitor-control`, which checks the action and the name itself. Which services a person may control is decided by their roles, not by a pattern: any service on the server can be added. Never a wildcard in sudoers (sudo-rs refuses it; classic sudo's `*` matches spaces).
-- **Use the xeplr packages; never a local copy.** Something a package lacks is added to that package and released first (e.g. `requireApi` in `@xeplr/base-apis`, `authEventStream` in `@xeplr/ui-account`).
-- **The Monitor page is web only** (`ui/pages.json`, with the reason). Before writing any other page by hand, say so and ask whether it should be a screen instead.
-- No database name, storage folder or other "where data lives" setting is defaulted; folders are absolute.
-- Every data address is under `/api`.
+## Rules and traps
+- Every route has its `apis` row, group and role grants in the same change. Super Admin and CompanyAdmin get everything; Admin everything; Editor view + control; Creator and Viewer view.
+- sudoers allows one command, `deploy/control.sh` as `/usr/local/libexec/xeplr-monitor-control`, which checks the action and the name itself. Who may control which service is decided by roles, not a pattern. Never a wildcard in sudoers (sudo-rs refuses it; classic sudo's `*` matches spaces).
+- Use the xeplr packages, never a local copy: a missing helper goes into that package and is released first (e.g. `requireApi` in `@xeplr/base-apis`, `authEventStream` in `@xeplr/ui-account`).
+- Pages are web only (`ui/pages.json`, with the reason). Before writing any other page by hand, say so and ask whether it should be a screen instead.
+- No database name, storage folder or other "where data lives" setting is defaulted (`DB_API`, `DB_JOBS`, `XEPLR_DATA_DIR`, port all required in `api/env.required.js`); folders are absolute.
+- Every data address is under `/api` (the Vite dev server forwards `/api`, serves the rest as pages).
 - `authFetch` returns the parsed body, not a Response; a live stream is `authEventStream`.
-- Tests are real: `api/test/systemd.test.cjs` runs against a real systemd (CI's ubuntu runner, or a systemd container); the deploy is checked against a real server (systemd, sshd, Postgres, Redis, nginx).
+- Migrations run on boot (`api/bin/www`, `lib/jobs.migrate()`); nobody runs `migrate:up` by hand.
+
+## Test
+- `npm test` (= `npm --prefix api test` → `node --test test/*.test.cjs`).
+- `api/test/apiRoleMappings.test.cjs` — catalog from `migrations-auth`: every `requireApi` name has a row, a group, a role besides Super Admin. No DB.
+- `api/test/backups.test.cjs` — the backup actions and one copy of each package. `api/test/host.test.cjs` — Home numbers vs `free -b`/`df` on Linux.
+- `api/test/systemd.test.cjs` — a real unit in `/run/systemd/system`; needs Linux + systemd + passwordless sudo (CI's ubuntu runner), skipped elsewhere. The deploy is checked against a real server (systemd, sshd, Postgres, Redis, nginx).
