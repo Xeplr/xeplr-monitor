@@ -1,14 +1,33 @@
 var createApp = require('@xeplr/base-apis/express');
-var routes = require('./routes');
+// ./routes is required in buildApp, not here: it builds @xeplr/jobs' router,
+// which needs the jobs connection — there is none in setup mode.
+var appSettings = require('./routes/appSettings');
 
 // No `|| 19402` fallback — the port is required in env.required.js, so a
 // default could only ever fire in a process that skipped that check.
 var port = process.env.XEPLR_MONITOR_PORT;
 
 module.exports = buildApp;
+module.exports.setupMode = setupMode;
 
-function buildApp(extraRoutes) {
+/**
+ * Core settings missing (bin/www): NO app — the setup page on this port,
+ * served by @xeplr/setup through createApp. → { setupMode: true, ready }
+ */
+function setupMode(setupConfig, invalid) {
+  return createApp(port, 'xeplr-monitor_api', { setup: Object.assign({}, setupConfig, { invalid: invalid || [] }) });
+}
+
+/**
+ * @param {object} [extraRoutes] { '<mountPath>': router }
+ * @param {object} [opts]        { setup: setup.schema.js config() + { env } } — bin/www
+ */
+function buildApp(extraRoutes, opts) {
+  opts = opts || {};
   return createApp(port, 'xeplr-monitor_api', {
+    // GET /setup/status (before the gate): which features are off for which
+    // setting. bin/www already decided this is not setup mode.
+    setup: opts.setup,
     // Every route needs a valid token, checked against the auth service at
     // AUTH_URL. This app names no `middleware` of its own — it takes the
     // framework's gate rather than writing one. Each monitor route then checks
@@ -20,6 +39,8 @@ function buildApp(extraRoutes) {
     },
     // Absolute in production (the deploy sets it); ./logs only in development.
     log: { logDir: process.env.LOG_DIR || './logs' },
-    routes: Object.assign({}, extraRoutes || {}, { '/': routes })
+    // /api/app-settings: the Super Admin's App settings page — the env file
+    // seen and changed; the app restarts into it (routes/appSettings.js).
+    routes: Object.assign({}, extraRoutes || {}, { '/api/app-settings': appSettings(opts.setup), '/': require('./routes') })
   });
 }

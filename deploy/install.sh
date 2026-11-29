@@ -12,7 +12,8 @@
 #   XM_PORT_BASE   ui slot; the sign-in service is +1, the API +2 (19400 → 19401, 19402)
 #   XM_DB_HOST, XM_DB_PORT, XM_DB_USER, XM_DB_PASSWORD
 #                  the Postgres it uses (a user that may create databases);
-#                  all empty keeps the connection a previous deploy wrote
+#                  all empty keeps the connection a previous deploy wrote — or,
+#                  on a first deploy, leaves it to the app's setup page
 #   XM_REDIS_HOST, XM_REDIS_PORT, XM_REDIS_PASSWORD
 #   XM_ADMIN_EMAIL, XM_ADMIN_PASSWORD
 #                  the Super Admin; an empty password keeps the one written before
@@ -41,7 +42,7 @@ if [ "${XM_UPDATE:-0}" = 1 ]; then
   # Empty: settings.cjs keeps the database login, the passwords and the
   # public address it already has; the nginx step below is skipped.
   XM_DB_HOST= XM_DB_PORT= XM_DB_USER= XM_DB_PASSWORD= XM_REDIS_PASSWORD= XM_ADMIN_PASSWORD= XM_DOMAIN= XM_CERTBOT=0
-  [ -n "$XM_ADMIN_EMAIL" ] || stop "the settings in $ENV_FILE are incomplete: run the full deploy (without --update)"
+  [ -n "$XM_ADMIN_EMAIL" ] || [ -s "$SHARED/SETUP_CODE" ] || stop "the settings in $ENV_FILE are incomplete: run the full deploy (without --update)"
   say "Updating: the settings, nginx and its certificate stay as they are"
 fi
 AUTH_PORT=$((XM_PORT_BASE + 1))
@@ -95,18 +96,28 @@ say "Installing packages (api, ui)"
 chown -R "$USER_NAME:$USER_NAME" "$REL"
 
 # ── settings: written once, kept after; secrets made here, never asked ───
+# Through the app's own schema (api/setup.schema.js, @xeplr/setup): what is
+# missing after this is asked on the setup page, never a failed deploy.
 touch "$ENV_FILE"
 # The answers go to this one process only, not to every command after it.
+SETUP_NEEDED=0
 env XM_ENV_FILE="$ENV_FILE" XM_AUTH_PORT="$AUTH_PORT" XM_API_PORT="$API_PORT" XM_VAR="$VAR" \
   XM_DOMAIN="$XM_DOMAIN" XM_CERTBOT="$XM_CERTBOT" \
   XM_DB_HOST="$XM_DB_HOST" XM_DB_PORT="$XM_DB_PORT" XM_DB_USER="$XM_DB_USER" XM_DB_PASSWORD="$XM_DB_PASSWORD" \
   XM_REDIS_HOST="$XM_REDIS_HOST" XM_REDIS_PORT="$XM_REDIS_PORT" XM_REDIS_PASSWORD="$XM_REDIS_PASSWORD" \
   XM_ADMIN_EMAIL="$XM_ADMIN_EMAIL" XM_ADMIN_PASSWORD="$XM_ADMIN_PASSWORD" \
-  "$NODE" "$REL/deploy/settings.cjs" "$REL/api" || stop "the settings could not be written"
-chown root:"$USER_NAME" "$ENV_FILE" && chmod 640 "$ENV_FILE"
+  "$NODE" "$REL/deploy/settings.cjs" "$REL/api" || { [ $? -eq 3 ] && SETUP_NEEDED=1; } || stop "the settings could not be written"
+# THE APP OWNS ITS SETTINGS: the setup page and App settings (Super Admin)
+# rewrite this file — atomically, a temp file beside it renamed over it — so
+# the service user owns the file and its folder. Nobody else reads either.
+chown "$USER_NAME:$USER_NAME" "$SHARED" "$ENV_FILE" && chmod 700 "$SHARED" && chmod 600 "$ENV_FILE"
+[ ! -f "$SHARED/FIRST_LOGIN" ] || chown "$USER_NAME:$USER_NAME" "$SHARED/FIRST_LOGIN"
 
 # ── the databases, the sign-in tables and the permissions ────────────────
 run_api() { (cd "$REL/api" && sudo -u "$USER_NAME" env NODE_ENV=production node_modules/.bin/dotenv -e "$ENV_FILE" -- "$@"); }
+if [ "$SETUP_NEEDED" = 1 ]; then
+  say "Databases: after the setup page (the API and the sign-in service make theirs when they start)"
+else
 say "Databases: creating any that are missing, then the sign-in migrations"
 run_api node_modules/.bin/xeplr-migrate create-db --connectionName auth --connection-env AUTH_DB_CONNECTION_INFO_ENCRYPTED --db-env AUTH_DB_NAME >/dev/null \
   || stop "could not reach or create the sign-in database (is Postgres running, and may that user create databases?)"
@@ -114,6 +125,7 @@ run_api node_modules/.bin/xeplr-migrate create-db --connectionName api --connect
   || stop "could not create the app's database"
 run_api node_modules/.bin/xeplr-auth-migrate up --connection-env AUTH_DB_CONNECTION_INFO_ENCRYPTED >/dev/null \
   || stop "the sign-in migrations failed"
+fi
 
 # ── the one command sudoers allows: deploy/control.sh
 # It checks the action and the name itself, so sudoers names the command
@@ -158,7 +170,9 @@ $4
 WantedBy=multi-user.target
 UNIT
 }
-unit xeplr-monitor-auth "xeplr-monitor: sign-in (@xeplr/auth)" "$NODE $APP/current/api/node_modules/@xeplr/auth/bin/server.js" ""
+# Restart=always is also how settings take effect: the setup page and App
+# settings exit 75 after writing $ENV_FILE, and systemd starts them again.
+unit xeplr-monitor-auth "xeplr-monitor: sign-in (@xeplr/auth)" "$NODE $APP/current/api/bin/auth.js" ""
 # The API controls services: the journal group reads their logs; sudo needs
 # to gain privileges, so NoNewPrivileges stays off — sudoers is the limit.
 unit xeplr-monitor-api "xeplr-monitor: the API (services, logs, start/stop)" "$NODE $APP/current/api/bin/www" "SupplementaryGroups=systemd-journal"
@@ -168,13 +182,19 @@ systemctl restart xeplr-monitor-auth xeplr-monitor-api
 
 # ── check both answer ─────────────────────────────────────────────────────
 answers() { "$NODE" -e 'fetch(process.argv[1]).then(r => console.log(r.status)).catch(() => console.log(""))' "$1"; }
-for name in auth api; do
+CHECK="auth api"; [ "$SETUP_NEEDED" = 1 ] && CHECK="api"   # sign-in waits for setup, listening on nothing
+for name in $CHECK; do
   url="http://127.0.0.1:$AUTH_PORT/auth/api/login"; [ "$name" = api ] && url="http://127.0.0.1:$API_PORT/health"
   got=""
   for _ in $(seq 1 60); do got=$(answers "$url"); [ -n "$got" ] && [ "$got" != "502" ] && break; sleep 1; done
   [ -n "$got" ] || { journalctl -u "xeplr-monitor-$name" -n 25 --no-pager >&2; stop "xeplr-monitor-$name did not answer (its log is above)"; }
 done
-say "Running: sign-in on $AUTH_PORT, the API on $API_PORT"
+if [ "$SETUP_NEEDED" = 1 ]; then
+  say "SETUP PAGE: the API on $API_PORT asks for the rest — open https://<domain>/setup (or http://127.0.0.1:$API_PORT/setup"
+  say "  over an SSH tunnel); the one-time code is in $SHARED/SETUP_CODE. Sign-in starts once it is saved."
+else
+  say "Running: sign-in on $AUTH_PORT, the API on $API_PORT"
+fi
 
 # Old releases: the newest three are kept, to switch back to by hand.
 ls -1dt "$APP"/releases/*/ | tail -n +4 | xargs -r rm -rf
@@ -206,6 +226,8 @@ server {
   }
   location = /health { proxy_pass http://127.0.0.1:$API_PORT; }
   location = /whoami { proxy_pass http://127.0.0.1:$API_PORT; }
+  # The setup page and /setup/status (asked by App settings while the app restarts).
+  location /setup { proxy_pass http://127.0.0.1:$API_PORT; proxy_set_header Host \$host; proxy_set_header X-Forwarded-Proto \$scheme; }
   location / { try_files \$uri /index.html; }
 }
 NGINX

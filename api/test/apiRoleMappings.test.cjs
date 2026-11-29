@@ -17,9 +17,11 @@ function apiRows() {
   var re = /INSERT INTO "apis"[\s\S]*?FROM \(VALUES([\s\S]*?)\) AS v/g;
   var m;
   while ((m = re.exec(sql))) {
+    // A 'system' row (the install's own settings) is Super Admin's alone, by design.
+    var system = /'system'/.test(m[0]);
     var pair = /\(\s*'((?:[^']|'')*)'\s*,\s*'([^']*)'(?:\s*,\s*(true|false))?\s*\)/g;
     var p;
-    while ((p = pair.exec(m[1]))) rows.push({ name: p[1].replace(/''/g, "'"), group: p[2], isPublic: p[3] === 'true' });
+    while ((p = pair.exec(m[1]))) rows.push({ name: p[1].replace(/''/g, "'"), group: p[2], isPublic: p[3] === 'true', system: system });
   }
   return rows;
 }
@@ -39,7 +41,7 @@ function grants() {
 
 test('every route the monitor checks has its apis row', function() {
   var names = apiRows().map(function(r) { return r.name; });
-  [['routes/monitor.js', require('../routes/monitor').API], ['@xeplr/backups', require('@xeplr/backups').API]].forEach(function(pair) {
+  [['routes/monitor.js', require('../routes/monitor').API], ['routes/appSettings.js', require('../routes/appSettings').API], ['@xeplr/backups', require('@xeplr/backups').API]].forEach(function(pair) {
     Object.keys(pair[1]).forEach(function(k) {
       assert.ok(names.indexOf(pair[1][k]) > -1, pair[0] + ' checks "' + pair[1][k] + '", which no migrations-auth file inserts');
     });
@@ -50,12 +52,22 @@ test('every non-public api has a group and a role besides Super Admin', function
   var rows = apiRows();
   assert.ok(rows.length >= 9, 'the monitor\'s apis rows were found (' + rows.length + ')');
   var g = grants();
-  rows.filter(function(r) { return !r.isPublic; }).forEach(function(r) {
+  rows.filter(function(r) { return !r.isPublic && !r.system; }).forEach(function(r) {
     assert.ok(r.group, '"' + r.name + '" has no group');
     var roles = g.filter(function(x) { return x.group === r.group; }).map(function(x) { return x.role; });
     assert.ok(roles.some(function(x) { return x !== 'Super Admin'; }), '"' + r.name + '" (' + r.group + ') is granted to Super Admin alone');
     assert.ok(roles.indexOf('Super Admin') > -1 && roles.indexOf('CompanyAdmin') > -1, '"' + r.name + '": Super Admin and the company admin role get everything');
   });
+});
+
+test('App settings: system-scope APIs and its menu, Super Admin only — never a company admin', function() {
+  var rows = apiRows().filter(function(r) { return r.system; });
+  assert.deepEqual(rows.map(function(r) { return r.name; }).sort(), ['Check app settings', 'Save app settings', 'View app settings']);
+  rows.forEach(function(r) { assert.equal(r.group, 'settings:app'); });
+  var file = fs.readFileSync(path.join(dir, '0009_app_settings.sql'), 'utf8');
+  assert.match(file, /r\.name = 'Super Admin'/);
+  assert.doesNotMatch(file, /CompanyAdmin/);
+  assert.match(file, /SELECT 1 FROM "menus" WHERE name = 'App settings'/);
 });
 
 test('every side-rail key has its menu row', function() {
