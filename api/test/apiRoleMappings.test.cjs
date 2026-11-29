@@ -67,6 +67,8 @@ test('App settings: system-scope APIs and its menu, Super Admin only — never a
   var file = fs.readFileSync(path.join(dir, '0009_app_settings.sql'), 'utf8');
   assert.match(file, /r\.name = 'Super Admin'/);
   assert.doesNotMatch(file, /CompanyAdmin/);
+  var app = fs.readFileSync(path.join(__dirname, '..', '..', 'ui', 'src', 'App.jsx'), 'utf8');
+  assert.match(app, /\{ key: 'App settings', path: '\/settings\/app' \}/, 'the settings menu entry has the menu row\'s name');
   assert.match(file, /SELECT 1 FROM "menus" WHERE name = 'App settings'/);
 });
 

@@ -19,7 +19,7 @@ and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The p
 - `api/lib/services.js` — watched services + audit (`all`, `add`, `edit`, `remove`, `audit`, `recentAudit`); `api/models/index.js` — `MonitoredService`, `MonitorAudit`
 - `api/lib/jobs.js` — `migrate()` (DB_JOBS made + jobs' migrations, backups' table in DB_API), `start()`: `jobs.init({defaultActions:false, resolveConnection: backups.resolveConnection})`, `backups.register(jobs)`, `startScheduler({intervalMs:10000})`
 - `api/migrations/` (own tables), `api/migrations-auth/` (`apis`/`menus` rows + role grants), `api/env.required.js`
-- `ui/src/App.jsx` — routes `/home`, `/monitor`, `/connections`, ui-jobs pages; `drawerItems` by key; `ui/src/api/monitor.js` — `createMonitorApi({fetch: authFetch, stream: authEventStream, base:'/api/monitor'})`; `ui/pages.json` — web-only pages with reasons
+- `ui/src/App.jsx` — routes `/home`, `/monitor`, `/connections`, `/settings/app` (`@xeplr/ui-setup` `AppSettingsPage`), ui-jobs pages; settings menu Admin + App settings; `drawerItems` by key; `ui/src/api/monitor.js` — `createMonitorApi({fetch: authFetch, stream: authEventStream, base:'/api/monitor'})`; `ui/pages.json` — web-only pages with reasons
 - `deploy/deploy.js` (questions, on a laptop), `deploy/install.sh` (as root, on the server), `deploy/settings.cjs` (the deploy's answers into `production.env`, then `@xeplr/setup` `prepare()` with `api/setup.schema.js`; exit 3 = setup page needed), `deploy/control.sh` (the one sudo command)
 
 ## Flow
