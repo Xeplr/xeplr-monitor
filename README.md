@@ -47,6 +47,8 @@ Each route checks its own permission (`requireApi` from `@xeplr/base-apis`) agai
 
 A route somebody's roles do not include answers 403, and the page says so.
 
+**App settings** (the settings menu, top right) is **Super Admin only**: `settings:app`, three `system`-scope APIs (`api/migrations-auth/0009_app_settings.sql`) that no other role — CompanyAdmin included — is ever given, because they rewrite the whole install. Every setting in `production.env`, changed in place (`@xeplr/ui-setup` on `/api/app-settings`, `@xeplr/setup` `settingsRouter`): secrets show only *set*, `ENCRYPTION_KEY` and `AUTH_JWT_SECRET` can never be changed there, a new database login is signed in to before anything is written, each change is recorded in `settings_audit` (who, when, which names — never values), and both services restart into it (exit 75, `Restart=always`).
+
 ## How a service is doing
 
 Read without sudo, every time the list is asked for (the page asks every 5 seconds):
@@ -100,8 +102,8 @@ Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` on 
 
 1. makes the `xeplr-monitor` user (in `systemd-journal`) and `/var/lib/xeplr-monitor/logs`;
 2. puts the release in `/opt/xeplr-monitor/releases/<time>`: the source (fetched from GitHub, or sent from your checkout), `npm ci` in `api/` and `ui/`, and the page built;
-3. writes `/opt/xeplr-monitor/shared/production.env` (`deploy/settings.cjs`, 640): **`ENCRYPTION_KEY` and `AUTH_JWT_SECRET` are made on the server the first time and kept on every later deploy**, so nobody is signed out; the database login is encrypted with `@xeplr/utils`;
-4. creates the two databases if missing and runs the sign-in migrations (users, roles, the monitor's permissions);
+3. writes `/opt/xeplr-monitor/shared/production.env` (`deploy/settings.cjs`, through the app's own `api/setup.schema.js` and `@xeplr/setup` `prepare()`; owned by the `xeplr-monitor` user, 600, because App settings rewrites it): **`ENCRYPTION_KEY` and `AUTH_JWT_SECRET` are made on the server the first time and kept on every later deploy**, so nobody is signed out; the database login is encrypted with `@xeplr/utils` and its plain password cleared; an empty Super Admin password on a first deploy is generated into `shared/FIRST_LOGIN` (never printed). **A missing answer does not fail the deploy**: with no database login (or no web address for the email links) the API comes up on its **setup page** — `https://<domain>/setup`, or `http://127.0.0.1:19402/setup` over an SSH tunnel, behind the one-time code in `shared/SETUP_CODE` — asks for the rest, and restarts into the app; sign-in waits meanwhile;
+4. creates the two databases if missing and runs the sign-in migrations (users, roles, the monitor's permissions) — after the setup page, the API and the sign-in service make theirs when they start;
 5. installs the control command and writes `/etc/sudoers.d/xeplr-monitor` naming that command alone (checked with `visudo` first), then checks the monitor's user can ask systemd (D-Bus);
 6. switches `/opt/xeplr-monitor/current` to the new release and (re)starts `xeplr-monitor-auth` and `xeplr-monitor-api`, checking both answer — or shows their last log lines;
 7. keeps the newest three releases;

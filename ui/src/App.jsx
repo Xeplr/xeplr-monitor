@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { Routes, Route, Outlet, Navigate, useNavigate } from 'react-router-dom'
-import { authRoutes, authPath, NavPage, ProtectedRoute } from '@xeplr/ui-account'
+import { authRoutes, authPath, authFetch, NavPage, ProtectedRoute } from '@xeplr/ui-account'
+import { AppSettingsPage } from '@xeplr/ui-setup'
 import Home from './pages/Home.jsx'
 import Monitor from './pages/Monitor.jsx'
 import Connections from './pages/Connections.jsx'
@@ -60,7 +61,10 @@ const notifications = { count: 0, onClick: () => {} }
 // `key` is the menu row it matches (shown only to roles given that row); what
 // people read is its label.
 const settingsOverrides = [
-  { key: 'Admin', path: authPath('userRoles') }
+  { key: 'Admin', path: authPath('userRoles') },
+  // Super Admin only (migrations-auth/0009): the install's own settings —
+  // production.env — changed in place; the app restarts into them (@xeplr/ui-setup).
+  { key: 'App settings', path: '/settings/app' }
 ]
 
 // Layout route: NavPage and the routed page are independent siblings, and this
@@ -117,6 +121,7 @@ export default function App() {
         {jobsUI.routes}
         {/* The logins the backups use — migrations-auth/0008_backups.sql: admins only. */}
         <Route path="/connections" element={<Connections />} />
+        <Route path="/settings/app" element={<AppSettingsPage base="/api/app-settings" fetch={authFetch} statusUrl="/setup/status" />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/auth/login" replace />} />

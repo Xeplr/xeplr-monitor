@@ -23,6 +23,11 @@
       "path": "/connections",
       "menu": "Backup connections",
       "reason": "A page written by hand (@xeplr/ui-monitor ConnectionsPage): logins whose secrets go in and never come back out are not a generic form."
+    },
+    {
+      "path": "/settings/app",
+      "menu": "App settings",
+      "reason": "@xeplr/ui-setup's page: the install's own settings (database login, mail, folders) \u2014 a Super Admin tool, used on a computer."
     }
   ]
 }

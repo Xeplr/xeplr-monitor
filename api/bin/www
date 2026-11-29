@@ -2,44 +2,45 @@
 
 require('dotenv').config({ path: require('path').join(__dirname, '..', (process.env.NODE_ENV || 'development') + '.env') });
 
-// ── the database connection, checked first and by name ──────────────────
-//
-// BEFORE the general check, because this one has a fix that nobody can guess
-// from a variable name. The generic check can only say "this is missing";
-// these two settings hold an ENCRYPTED value that has to be produced by a
-// command, so a bare name sends somebody looking for a password to type into
-// a field that will not accept one.
-var CONNECTION_SETTINGS = ['XEPLR_MONITOR_CONNECTION', 'AUTH_DB_CONNECTION_INFO_ENCRYPTED'];
-var blank = CONNECTION_SETTINGS.filter(function (name) { return !process.env[name]; });
-
-if (blank.length) {
-  console.error('\n[api] No database connection.\n');
-  console.error('  ' + blank.join(' and '));
-  console.error('  ' + (blank.length > 1 ? 'are' : 'is') + ' blank in development.env.\n');
-  console.error('  These hold your database host, port, user and password,');
-  console.error('  encrypted together into one value. To fill them in:\n');
-  console.error('    npm run db:encrypt\n');
-  console.error('  It asks for the details and writes both settings for you.');
-  console.error('  Non-interactively:\n');
-  console.error('    npm run db:encrypt -- --host localhost --port 5432 \\');
-  console.error('      --user postgres --password \'<yours>\' --write\n');
-  process.exit(1);
-}
-
-// Fail fast on the rest — shared check from @xeplr/base-apis.
-require('@xeplr/base-apis').checkEnv(require('../env.required.js'), { appName: 'api' });
-
 var path = require('path');
+var setup = require('@xeplr/setup');
+
+// A MISSING SETTING NEVER STOPS THIS PROCESS (@xeplr/setup, setup.schema.js).
+// Core settings missing, or set but unusable (an encrypted login this
+// ENCRYPTION_KEY cannot read) → SETUP MODE: no app, no migrations — the setup
+// page on this API's port (/setup, behind the one-time code in SETUP_CODE
+// beside the env file), which writes the env file and exits 75 so systemd
+// starts this again as the app. Locally, `npm run db:encrypt` fills the
+// database login from the terminal instead.
+// Only a feature's settings missing (email) → the app runs with it off.
+var setupConfig = require('../setup.schema.js').config(path.join(__dirname, '..'));
+var bootEnv = Object.assign({}, process.env);
+var envState = require('@xeplr/base-apis').checkEnv(require('../env.required.js'), { appName: 'api', setup: setupConfig.schema });
+
 var { resolveConfig } = require('@xeplr/db');
 var { up } = require('@xeplr/db').sqlMigrator;
 
 async function start() {
+  // Set, but unusable? Core values this process cannot use mean setup mode too.
+  var invalid = envState.setupMode ? [] : (await setup.verify(setupConfig.schema, process.env)).filter(function(p) { return !p.feature; });
+  if (envState.setupMode || invalid.length) {
+    if (!envState.setupMode) console.warn('[api] ' + invalid.map(function(p) { return p.name + ': ' + p.reason; }).join('; ') + ' — starting in setup mode');
+    var ready = await require('../app').setupMode(setupConfig, invalid).ready;
+    console.warn('[api] SETUP MODE on port ' + process.env.XEPLR_MONITOR_PORT + ': open /setup — the code is in ' + ready.codeFile);
+    return;
+  }
+
   // WHICH PRODUCT THIS IS. Fixed here, at boot — never from a request.
   require('@xeplr/db').registerApplication('xeplr-monitor');
 
   // Name the connection before anything uses it — the migrator resolves by
   // name from a registry that getConnection does not populate.
-  await resolveConfig('api', process.env.XEPLR_MONITOR_CONNECTION);
+  var resolved = await resolveConfig('api', process.env.XEPLR_MONITOR_CONNECTION);
+
+  // This app's database, made when missing — after the setup page nobody runs
+  // the installer's create-db step (the login needs CREATEDB).
+  var made = await require('@xeplr/db').ensureDatabaseFor(resolved, process.env.DB_API);
+  if (made && made.created) console.log('[api] made database ' + process.env.DB_API);
 
   // Migrations run ON BOOT, so starting the API is the only thing anyone has
   // to remember. Already-applied ones are skipped.
@@ -62,7 +63,7 @@ async function start() {
   // actions: the jobs set on the Jobs page, run on their schedules (lib/jobs.js).
   await require('../lib/jobs').start();
 
-  require('../app')();
+  require('../app')(null, { setup: Object.assign({}, setupConfig, { env: bootEnv }) });
 }
 
 start().catch(function(err) {

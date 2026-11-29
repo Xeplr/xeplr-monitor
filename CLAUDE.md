@@ -7,8 +7,11 @@ and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The p
 `@xeplr/ui-monitor`'s / `@xeplr/ui-jobs`' — this app only mounts them. Read README.md first (how it works, who may do what, the deploy).
 
 ## Where things are
-- `api/bin/www` — boot: connection check, `checkEnv`, `registerApplication('xeplr-monitor')`, own migrations, `db/setup`, `lib/jobs.start()`, `app()`
-- `api/app.js` — `buildApp()`: `createApp` with `auth.publicPaths: ['/health']`
+- `api/setup.schema.js` — `@xeplr/setup` schema from `env.required.js` (generated keys + FIRST_LOGIN, encrypted logins from `DB_HOST`…, links from `SERVER_NAME`, `email` feature); `envFileFor()` = `shared/production.env` under `releases/`, else `api/<NODE_ENV>.env`
+- `api/bin/auth.js` — sign-in entry (the `xeplr-monitor-auth` unit): `waitForSetup`, `restartOnChange` (production), `ensureDatabaseFor(AUTH_DB_NAME)`, `@xeplr/auth` `boot()`
+- `api/routes/appSettings.js` — `/api/app-settings` (`settingsRouter`, `requireApi` + Super Admin, audit → `settings_audit`, `migrations/0003`); `api/migrations-auth/0009_app_settings.sql` (system scope, Super Admin only)
+- `api/bin/www` — boot: `checkEnv({ setup })` + `setup.verify` → setup mode (`app.setupMode`) | `ensureDatabaseFor(DB_API)`, `registerApplication('xeplr-monitor')`, own migrations, `db/setup`, `lib/jobs.start()`, `app()`
+- `api/app.js` — `buildApp(extra, { setup })`: `createApp` with `setup`, `auth.publicPaths: ['/health']`, `/api/app-settings`; `setupMode()`; `./routes` required lazily (jobs' router needs its connection)
 - `api/routes/index.js` — `/health` (public), `/`, `/whoami`, `/api/monitor/connections` (`@xeplr/backups` router, audited), `/api/monitor` (`routes/monitor.js`), `/api` (`@xeplr/jobs` router, `requireApi('List jobs')`…)
 - `api/routes/monitor.js` — `API` name map + `requireApi()` per route: `/settings`, `/host`, `/services` CRUD, `/services/:unit/:action`, `/logs`, `/logs/live` (SSE), `/audit`; `change()` writes the audit row
 - `api/lib/systemd.js` — `status`, `act`, `logs`, `follow`, `processes`, `unitName()` check; `run()` = execFile argument lists, never a shell
@@ -16,8 +19,8 @@ and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The p
 - `api/lib/services.js` — watched services + audit (`all`, `add`, `edit`, `remove`, `audit`, `recentAudit`); `api/models/index.js` — `MonitoredService`, `MonitorAudit`
 - `api/lib/jobs.js` — `migrate()` (DB_JOBS made + jobs' migrations, backups' table in DB_API), `start()`: `jobs.init({defaultActions:false, resolveConnection: backups.resolveConnection})`, `backups.register(jobs)`, `startScheduler({intervalMs:10000})`
 - `api/migrations/` (own tables), `api/migrations-auth/` (`apis`/`menus` rows + role grants), `api/env.required.js`
-- `ui/src/App.jsx` — routes `/home`, `/monitor`, `/connections`, ui-jobs pages; `drawerItems` by key; `ui/src/api/monitor.js` — `createMonitorApi({fetch: authFetch, stream: authEventStream, base:'/api/monitor'})`; `ui/pages.json` — web-only pages with reasons
-- `deploy/deploy.js` (questions, on a laptop), `deploy/install.sh` (as root, on the server), `deploy/settings.cjs` (writes `production.env`), `deploy/control.sh` (the one sudo command)
+- `ui/src/App.jsx` — routes `/home`, `/monitor`, `/connections`, `/settings/app` (`@xeplr/ui-setup` `AppSettingsPage`), ui-jobs pages; settings menu Admin + App settings; `drawerItems` by key; `ui/src/api/monitor.js` — `createMonitorApi({fetch: authFetch, stream: authEventStream, base:'/api/monitor'})`; `ui/pages.json` — web-only pages with reasons
+- `deploy/deploy.js` (questions, on a laptop), `deploy/install.sh` (as root, on the server), `deploy/settings.cjs` (the deploy's answers into `production.env`, then `@xeplr/setup` `prepare()` with `api/setup.schema.js`; exit 3 = setup page needed), `deploy/control.sh` (the one sudo command)
 
 ## Flow
 UI page (`@xeplr/ui-monitor`) → `ui/src/api/monitor.js` → `/api/monitor/services/:unit/restart` → `requireApi(API.control)` → `systemd.act()` → `sudo -n` + `MONITOR_CONTROL_COMMAND` (`/usr/local/libexec/xeplr-monitor-control`, set by `deploy/settings.cjs`; `deploy/control.sh` re-checks) → `services.audit()`. `MONITOR_SUDO` = actions | all | none (`systemd.configure()`, called in `routes/monitor.js`).
@@ -31,10 +34,12 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - Watched services / audit log tables → `api/lib/services.js`, `api/models/`, new `api/migrations/000N_*.sql` (never edit an applied one)
 - What a page shows or does → `@xeplr/ui-monitor` repo, not here (`ui/src/pages/*.jsx` only mount it)
 - A side-rail item → `ui/src/App.jsx` `drawerItems` by **key** + its `menus` row in `migrations-auth` (same key exactly — unknown keys are dropped silently)
-- Production settings → `deploy/settings.cjs` and `api/production.env.example` (every name, no values) — keep them the same
+- Production settings → `api/setup.schema.js` (how each gets a value), `deploy/settings.cjs` (the deploy's answers) and `api/production.env.example` (every name, no values) — keep them the same; a new required one goes in `env.required.js` AND `setup.schema.js`
 - The install → `deploy/install.sh`, `deploy/deploy.js`
 
 ## Rules and traps
+- App settings (`settings:app`) is the one group mapped to Super Admin alone — `system` scope; the mapping test allows only those.
+- The deployed env file is owned by `xeplr-monitor` (600, folder 700): the setup page and App settings rewrite it atomically. Never print a secret, the setup code or FIRST_LOGIN.
 - Every route has its `apis` row, group and role grants in the same change. Super Admin and CompanyAdmin get everything; Admin everything; Editor view + control; Creator and Viewer view.
 - sudoers allows one command, `deploy/control.sh` as `/usr/local/libexec/xeplr-monitor-control`, which checks the action and the name itself. Who may control which service is decided by roles, not a pattern. Never a wildcard in sudoers (sudo-rs refuses it; classic sudo's `*` matches spaces).
 - Use the xeplr packages, never a local copy: a missing helper goes into that package and is released first (e.g. `requireApi` in `@xeplr/base-apis`, `authEventStream` in `@xeplr/ui-account`).
@@ -47,5 +52,7 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 ## Test
 - `npm test` (= `npm --prefix api test` → `node --test test/*.test.cjs`).
 - `api/test/apiRoleMappings.test.cjs` — catalog from `migrations-auth`: every `requireApi` name has a row, a group, a role besides Super Admin. No DB.
+- `api/test/appSettings.test.cjs` — the route in-process on a real Postgres: permission + Super Admin (CompanyAdmin refused), no secret in the answer, save → env file + `settings_audit` row + restart; `setup.verify` on a login this key cannot read. Skipped without Postgres.
+- `api/test/setup.test.cjs` — `deploy/settings.cjs` for real (exit 3, then complete, secrets kept, login decrypts); `bin/www` in setup mode, then the app on a real Postgres (skipped without one), dropping its databases.
 - `api/test/backups.test.cjs` — the backup actions and one copy of each package. `api/test/host.test.cjs` — Home numbers vs `free -b`/`df` on Linux.
 - `api/test/systemd.test.cjs` — a real unit in `/run/systemd/system`; needs Linux + systemd + passwordless sudo (CI's ubuntu runner), skipped elsewhere. The deploy is checked against a real server (systemd, sshd, Postgres, Redis, nginx).

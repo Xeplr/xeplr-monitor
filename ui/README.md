@@ -14,7 +14,8 @@ npm run build     # → dist/
 | Path | What |
 |---|---|
 | `src/main.jsx` | `ThemeProvider` (required — the theme's colours exist only inside it) and `AccessProvider` |
-| `src/App.jsx` | routes (`/` opens Home), the side rail (`drawerItems`: Home, Monitor) and the settings menu (Admin) — **by key**, never by label |
+| `src/App.jsx` | routes (`/` opens Home), the side rail (`drawerItems`: Home, Monitor) and the settings menu (Admin, App settings) — **by key**, never by label |
+| `/settings/app` (in `src/App.jsx`) | **App settings** — `@xeplr/ui-setup`'s `AppSettingsPage` on `/api/app-settings`, Super Admin only (menu row `App settings`, `api/migrations-auth/0009`). Asks `/setup/status` (proxied, and routed by nginx) while the app restarts |
 | `src/api/monitor.js` | `createMonitorApi({ fetch: authFetch, stream: authEventStream })` — every call with the sign-in token |
 | `src/pages/Home.jsx` | `@xeplr/ui-monitor`'s `ServerPage` on that API: the server itself |
 | `src/pages/Monitor.jsx` | `@xeplr/ui-monitor`'s `MonitorPage` on that API |

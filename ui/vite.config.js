@@ -10,6 +10,9 @@ import react from '@vitejs/plugin-react'
 const API_PATHS = [
   '/health',
   '/whoami',
+  // The setup page and its status (@xeplr/setup, served by the API before
+  // sign-in): App settings asks /setup/status while the app restarts.
+  '/setup',
   // Every data address lives under /api, so a PAGE path and a DATA path can
   // never collide. Without that split, adding '/tasks' here shadowed the UI's
   // own /tasks page — opening it showed raw JSON instead of the app.

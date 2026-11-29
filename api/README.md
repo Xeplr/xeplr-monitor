@@ -52,11 +52,16 @@ Errors come back as `{ error }` with their status (`createApp`'s handler).
 
 ## Settings to know
 
+Every one is described in `setup.schema.js` (`@xeplr/setup`): generated (`ENCRYPTION_KEY`, `AUTH_JWT_SECRET`, the first Super Admin password → `FIRST_LOGIN`), worked out (the two encrypted logins from `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`, the email links from `SERVER_NAME`, `AUTH_URL`, `REDIS_PREFIX`), or asked. Core missing → `bin/www` serves the setup page (`/setup`, code in `SETUP_CODE` beside the env file) and `bin/auth.js` waits; mail (`SMTP_*`) missing → only email is off. After setup, **App settings** (`routes/appSettings.js`, Super Admin only, audited in `settings_audit`, `migrations/0003`) changes them; `bin/auth.js` restarts on the change (`restartOnChange`). Deployed, the file is `/opt/xeplr-monitor/shared/production.env` (`setup.schema.js` finds it from the release layout).
+
+
 | Setting | |
 |---|---|
 | `MONITOR_CONTROL_COMMAND` | in production, `/usr/local/libexec/xeplr-monitor-control` (the deploy sets it): the one command sudoers allows. Unset in development, where `systemctl` is asked directly |
 | `MONITOR_SUDO` | optional: `actions` (default) runs start/stop/restart/kill through `sudo -n`; `all` reads the journal through sudo too; `none` for root or polkit rights |
 | `REDIS_PREFIX` | **required, unique to this app** (`xeplr-monitor:`) |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` | only to make the encrypted logins below (setup page, App settings, the deploy); the password is cleared once encrypted |
+| `SERVER_NAME` | the web address — the email links are built from it when unset |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | where Redis is |
 | `XEPLR_MONITOR_CONNECTION`, `AUTH_DB_CONNECTION_INFO_ENCRYPTED` | the database, encrypted — `npm run db:encrypt` |
 | `DB_API`, `AUTH_DB_NAME` | the two database names — never guessed |

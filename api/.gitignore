@@ -7,3 +7,5 @@ production.env
 *.local.env
 # The app's files (XEPLR_DATA_DIR): what people attach, a folder per company.
 data/
+SETUP_CODE
+FIRST_LOGIN
