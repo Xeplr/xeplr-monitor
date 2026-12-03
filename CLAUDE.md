@@ -41,6 +41,7 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - The install → `deploy/install.sh`, `deploy/deploy.js`
 
 ## Rules and traps
+- The services run as `xeplr-monitor`: their Node is `SERVICE_NODE` in install.sh, the first of the caller's Node, /usr/bin/node, /usr/local/bin/node that THAT user can run (nvm's in /root fails with 203/EXEC "Permission denied"). Never write the caller's `$NODE` into a unit.
 - Published to npm: a new top-level folder the install needs goes into `package.json` `files`, and nothing secret or local may match it (`npm pack --dry-run` before a release; `*.env` in api/ is excluded, `ui/.env` holds only dev ports). Install/update docs use `npx @xeplr/monitor`, never git clone (servers reach npm, not GitHub).
 - App settings (`settings:app`) is the one group mapped to Super Admin alone — `system` scope; the mapping test allows only those.
 - The deployed env file is owned by `xeplr-monitor` (600, folder 700): the setup page and App settings rewrite it atomically. Never print a secret, the setup code or FIRST_LOGIN.
