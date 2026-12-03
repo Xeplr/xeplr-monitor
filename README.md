@@ -112,12 +112,13 @@ The deploy installs `pg_dump` and `mysqldump` (`postgresql-client`, `default-mys
 
 ## Install on a server
 
-Run on the server itself, signed in to it as usual. There is no remote deploy: the installer installs the machine it runs on, from the copy it runs from, and fetches nothing else.
+Run on the server itself, signed in to it as usual. It is on npm as [`@xeplr/monitor`](https://www.npmjs.com/package/@xeplr/monitor), so the server needs to reach npm and nothing else:
 
 ```bash
-git clone https://github.com/Xeplr/xeplr-monitor && cd xeplr-monitor
-npm install && node deploy/deploy.js
+npx -y @xeplr/monitor
 ```
+
+There is no remote deploy: the installer installs the machine it runs on, from the copy npx fetched, and fetches nothing else. From a checkout of this repository, `npm install && node deploy/deploy.js` does the same with that checkout.
 
 What the server needs first: Linux with systemd and D-Bus, Node.js 20+ and npm, Postgres and Redis (on it or reachable from it), and nginx + certbot for a web address. The installer runs `deploy/install.sh` as root: run it as root, or `sudo` asks its password once — before any question, so the install never stops for it.
 
@@ -131,7 +132,7 @@ It asks for what it needs as it goes and stores nothing but the app's own settin
 Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` as root with the answers on its input: no value is a file or a command-line argument. The install:
 
 1. makes the `xeplr-monitor` user (in `systemd-journal`) and `/var/lib/xeplr-monitor/logs`;
-2. puts the release in `/opt/xeplr-monitor/releases/<time>`: a copy of the folder the installer runs from (without `node_modules` and `.git`), `npm ci` in `api/` and `ui/`, and the page built;
+2. puts the release in `/opt/xeplr-monitor/releases/<time>`: a copy of the package the installer runs from (without `node_modules` and `.git`), `npm ci` in `api/` and `ui/`, and the page built;
 3. writes `/opt/xeplr-monitor/shared/production.env` (`deploy/settings.cjs`, through the app's own `api/setup.schema.js` and `@xeplr/setup` `prepare()`; owned by the `xeplr-monitor` user, 600, because App settings rewrites it): **`ENCRYPTION_KEY` and `AUTH_JWT_SECRET` are made on the server the first time and kept on every later install**, so nobody is signed out; the database login is encrypted with `@xeplr/utils` and its plain password cleared; an empty Super Admin password on a first install is generated into `shared/FIRST_LOGIN` (never printed). **A missing answer does not fail the install**: with no database login (or no web address for the email links) the API comes up on its **setup page** — `https://<domain>/setup`, or `http://127.0.0.1:19402/setup` on the server, behind the one-time code in `shared/SETUP_CODE` — asks for the rest, and restarts into the app; sign-in waits meanwhile;
 4. creates the two databases if missing and runs the sign-in migrations (users, roles, the monitor's permissions) — after the setup page, the API and the sign-in service make theirs when they start;
 5. installs the control command and writes `/etc/sudoers.d/xeplr-monitor` naming that command alone (checked with `visudo` first), then checks the monitor's user can ask systemd (D-Bus);
@@ -142,10 +143,10 @@ Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` as 
 ### Updating to a new version
 
 ```bash
-cd xeplr-monitor && git pull && npm install && node deploy/deploy.js --update
+npx -y @xeplr/monitor@latest --update
 ```
 
-The version is the copy you pulled (`git checkout v1.2.0` for a tag). Everything else is read from the settings the first install wrote, which are kept as they are, and **nginx and its certificate are left alone**. It installs the new release, runs any new migrations, and restarts the two services, checking both answer. It asks nothing and does not stop to confirm. Before a first install it refuses and says so. To change an answer (a password, the address), run the full install again, or use **App settings** (Super Admin).
+The version is the one npx fetched: `@latest`, or `@xeplr/monitor@1.2.0` for a particular one (`@latest` matters: without it npx may run a copy it already has). Everything else is read from the settings the first install wrote, which are kept as they are, and **nginx and its certificate are left alone**. It installs the new release, runs any new migrations, and restarts the two services, checking both answer. It asks nothing and does not stop to confirm. Before a first install it refuses and says so. To change an answer (a password, the address), run the full install again, or use **App settings** (Super Admin).
 
 ### Every answer as an argument
 

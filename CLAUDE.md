@@ -21,6 +21,7 @@ and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The p
 - `api/lib/jobs.js` — `migrate()` (DB_JOBS made + jobs' migrations, backups' table in DB_API), `start()`: `jobs.init({defaultActions:false, resolveConnection: backups.resolveConnection})`, `backups.register(jobs)`, the two stats actions + `keepSchedule` system jobs (`xeplr-monitor-sample` every minute, `xeplr-monitor-prune` daily), `startScheduler({intervalMs:10000})`
 - `api/migrations/` (own tables), `api/migrations-auth/` (`apis`/`menus` rows + role grants), `api/env.required.js`
 - `ui/src/App.jsx` — routes `/home`, `/monitor`, `/connections`, `/settings/app` (`@xeplr/ui-setup` `AppSettingsPage`), ui-jobs pages; settings menu Admin + App settings; `drawerItems` by key; `ui/src/api/monitor.js` — `createMonitorApi({fetch: authFetch, stream: authEventStream, base:'/api/monitor'})`; `ui/pages.json` — web-only pages with reasons
+- `package.json` — published to npm as `@xeplr/monitor` (`files`: deploy/, api/, ui/ without tests, env files, logs, dist); `bin` `xeplr-monitor` = deploy/deploy.js, so `npx @xeplr/monitor` on a server installs it. Released by `.github/workflows/release.yml` on every merge to main (patch; minor/major by dispatch)
 - `deploy/deploy.js` (the installer, run on the server itself — no remote deploy: the questions, then install.sh as root with `XM_SOURCE_DIR` = its own folder; `--update` asks nothing), `deploy/install.sh` (as root, on the server), `deploy/settings.cjs` (the deploy's answers into `production.env`, then `@xeplr/setup` `prepare()` with `api/setup.schema.js`; exit 3 = setup page needed), `deploy/control.sh` (the one sudo command)
 
 ## Flow
@@ -40,6 +41,7 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - The install → `deploy/install.sh`, `deploy/deploy.js`
 
 ## Rules and traps
+- Published to npm: a new top-level folder the install needs goes into `package.json` `files`, and nothing secret or local may match it (`npm pack --dry-run` before a release; `*.env` in api/ is excluded, `ui/.env` holds only dev ports). Install/update docs use `npx @xeplr/monitor`, never git clone (servers reach npm, not GitHub).
 - App settings (`settings:app`) is the one group mapped to Super Admin alone — `system` scope; the mapping test allows only those.
 - The deployed env file is owned by `xeplr-monitor` (600, folder 700): the setup page and App settings rewrite it atomically. Never print a secret, the setup code or FIRST_LOGIN.
 - Every route has its `apis` row, group and role grants in the same change. Super Admin and CompanyAdmin get everything; Admin everything; Editor view + control; Creator and Viewer view.
