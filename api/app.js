@@ -41,6 +41,10 @@ function buildApp(extraRoutes, opts) {
     log: { logDir: process.env.LOG_DIR || './logs' },
     // /api/app-settings: the Super Admin's App settings page — the env file
     // seen and changed; the app restarts into it (routes/appSettings.js).
-    routes: Object.assign({}, extraRoutes || {}, { '/api/app-settings': appSettings(opts.setup), '/': require('./routes') })
+    // Each router with its catalog (routes/index.js mounts()): base-apis
+    // registers every route with auth at startup, prefix applied.
+    routes: Object.assign({}, extraRoutes || {},
+      { '/api/app-settings': { router: appSettings(opts.setup), catalog: require('./routes/catalog').appSettings } },
+      require('./routes').mounts())
   });
 }

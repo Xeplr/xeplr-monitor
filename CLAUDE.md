@@ -11,8 +11,9 @@ and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The p
 - `api/bin/auth.js` — sign-in entry (the `xeplr-monitor-auth` unit): `waitForSetup`, `restartOnChange` (production), `ensureDatabaseFor(AUTH_DB_NAME)`, `@xeplr/auth` `boot()`
 - `api/routes/appSettings.js` — `/api/app-settings` (`settingsRouter`, `requireApi` + Super Admin, audit → `settings_audit`, `migrations/0003`); `api/migrations-auth/0009_app_settings.sql` (system scope, Super Admin only)
 - `api/bin/www` — boot: `checkEnv({ setup })` + `setup.verify` → setup mode (`app.setupMode`) | `ensureDatabaseFor(DB_API)`, `registerApplication('xeplr-monitor')`, own migrations, `db/setup`, `lib/jobs.start()`, `app()`
-- `api/app.js` — `buildApp(extra, { setup })`: `createApp` with `setup`, `auth.publicPaths: ['/health']`, `/api/app-settings`; `setupMode()`; `./routes` required lazily (jobs' router needs its connection)
-- `api/routes/index.js` — `/health` (public), `/`, `/whoami`, `/api/monitor/connections` (`@xeplr/backups` router, audited), `/api/monitor` (`routes/monitor.js`), `/api` (`@xeplr/jobs` router, `requireApi('List jobs')`…)
+- `api/app.js` — `buildApp(extra, { setup })`: `createApp` with `setup`, `auth.publicPaths: ['/health']`, `/api/app-settings`, then `routes.mounts()`; every entry `{ router, catalog }` so base-apis registers it with auth at startup; `setupMode()`; `./routes` required lazily (jobs' router needs its connection)
+- `api/routes/index.js` — `/health` (public), `/`, `/whoami`; `mounts()` = `/api/monitor/connections` (`@xeplr/backups` router + `backups.catalog`, audited), `/api/monitor` (`routes/monitor.js`), `/api` (`@xeplr/jobs` router + `jobs.catalog`, `requireApi('List jobs')`…), `/`
+- `api/routes/catalog.js` — what this app registers with auth: `base`, `monitor`, `appSettings`; each route with its group and its `requireApi` name as `label` (auth copies that row's grants onto the path row)
 - `api/routes/monitor.js` — `API` name map + `requireApi()` per route: `/settings`, `/host`, `/services` CRUD, `/services/:unit/:action`, `/logs`, `/logs/live` (SSE), `/audit`, `/services/:unit/history`, `/history`, `/traffic` (`history()` wraps base-apis `stoppable`); `change()` writes the audit row
 - `api/lib/systemd.js` — `status`, `act`, `logs`, `follow`, `processes`, `unitName()` check; `run()` = execFile argument lists, never a shell
 - `api/lib/host.js` — `stats()` from `/proc` + `statfs` (`meminfo`, `memoryOf`, `cpuUse`, `disks`)
@@ -30,7 +31,8 @@ UI page (`@xeplr/ui-monitor`) → `ui/src/api/monitor.js` → `/api/monitor/serv
 Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-database` / `backup-folder` (`@xeplr/backups`) → `db-dump` / `folder-archive` / `s3-upload` (`@xeplr/actions`).
 
 ## To change X, edit Y
-- A route → `api/routes/monitor.js` with `requireApi('<name>')` + name in `API`, AND its `apis` row (name, group) + role grants in a new `api/migrations-auth/000N_*.sql`, same change (`apiRoleMappings.test.cjs` fails otherwise)
+- A route → `api/routes/monitor.js` with `requireApi('<name>')` + name in `API`, AND its line in `api/routes/catalog.js` (group + `label`), AND its `apis` row (name, group) + role grants in a new `api/migrations-auth/000N_*.sql`, same change (`apiRoleMappings.test.cjs` / `catalog.test.cjs` fail otherwise)
+- A new router → mount it in `routes/index.js` `mounts()` as `{ router, catalog }` (a package's own `catalog`), never inside another router — a route nested in a router is registered under no path
 - How a service is read or controlled → `api/lib/systemd.js` (names checked by `unitName`)
 - Backups (what a run does, the logins, the router) → `@xeplr/backups` repo, released first; this app only starts jobs (`api/lib/jobs.js`) and mounts the router (`api/routes/index.js`)
 - Home numbers → `api/lib/host.js` (match what `free`/`df` show)
@@ -60,6 +62,7 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 
 ## Test
 - `npm test` at the root (= `cd api && node --test test/*.test.cjs`). One `npm install` at the root: the API's packages are the package's.
+- `api/test/catalog.test.cjs` — `routes/catalog.js` == the real routers (auth `catalogCheck`), labels are migrations-auth rows in the route's group. No DB.
 - `api/test/apiRoleMappings.test.cjs` — catalog from `migrations-auth`: every `requireApi` name has a row, a group, a role besides Super Admin. No DB.
 - `api/test/appSettings.test.cjs` — the route in-process on a real Postgres: permission + Super Admin (CompanyAdmin refused), no secret in the answer, save → env file + `settings_audit` row + restart; `setup.verify` on a login this key cannot read. Skipped without Postgres.
 - `api/test/setup.test.cjs` — `deploy/settings.cjs` for real (exit 3, then complete, secrets kept, login decrypts); `bin/www` in setup mode, then the app on a real Postgres (skipped without one), dropping its databases.

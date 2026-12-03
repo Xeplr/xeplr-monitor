@@ -24,24 +24,46 @@ router.get('/whoami', function(req, res) {
 // MOUNTED UNDER /api, and that prefix matters: the UI's dev server forwards
 // /api to this API and serves every other path as a page.
 //
-// The server's services — their state, processes and logs, and start / stop /
-// restart / kill (routes/monitor.js).
-// The logins the backups use (@xeplr/backups' router): the Backup connections
-// page and the jobs' dropdowns. Each route checked by this app's requireApi;
-// each change in the monitor's audit log, by the connection's name.
-var { requireApi } = require('@xeplr/base-apis');
-var services = require('../lib/services');
-router.use('/api/monitor/connections', require('@xeplr/backups').router({
-  requireApi: requireApi,
-  audit: function(e) { return services.audit({ email: e.email, ip: e.ip, action: e.action, unit: 'connection: ' + e.name, ok: e.ok, error: e.error }); }
-}));
-router.use('/api/monitor', require('./monitor'));
+// mounts() gives app.js every router with its catalog (routes/catalog.js, and
+// the packages' own), so @xeplr/base-apis registers each route with auth at
+// startup, prefix applied. A function, not built here: jobs' router needs its
+// connection, which setup mode does not have.
+//
+//   /api/monitor/connections  the logins the backups use (@xeplr/backups'
+//                             router): each route checked by this app's
+//                             requireApi; each change in the monitor's audit
+//                             log, by the connection's name
+//   /api/monitor              the server's services (routes/monitor.js)
+//   /api                      the backup jobs (@xeplr/jobs, lib/jobs.js):
+//                             /api/jobs, /api/job-occurrences, /api/actions —
+//                             checked against jobs' own apis rows
+//                             (node_modules/@xeplr/jobs/migrations-auth)
+//   /                         /health, /, /whoami (above)
+var catalog = require('./catalog');
 
-// The backup jobs (@xeplr/jobs, lib/jobs.js): /api/jobs, /api/job-occurrences,
-// /api/actions — the Jobs page of @xeplr/ui-jobs. Each operation checked
-// against jobs' own apis rows (node_modules/@xeplr/jobs/migrations-auth).
-router.use('/api', require('@xeplr/jobs').router({
-  auth: { list: requireApi('List jobs'), getById: requireApi('Get job'), save: requireApi('Save job'), delete: requireApi('Delete job') }
-}));
+function mounts() {
+  var { requireApi } = require('@xeplr/base-apis');
+  var backups = require('@xeplr/backups');
+  var jobs = require('@xeplr/jobs');
+  var services = require('../lib/services');
+  return {
+    '/api/monitor/connections': {
+      router: backups.router({
+        requireApi: requireApi,
+        audit: function(e) { return services.audit({ email: e.email, ip: e.ip, action: e.action, unit: 'connection: ' + e.name, ok: e.ok, error: e.error }); }
+      }),
+      catalog: backups.catalog
+    },
+    '/api/monitor': { router: require('./monitor'), catalog: catalog.monitor },
+    '/api': {
+      router: jobs.router({
+        auth: { list: requireApi('List jobs'), getById: requireApi('Get job'), save: requireApi('Save job'), delete: requireApi('Delete job') }
+      }),
+      catalog: jobs.catalog
+    },
+    '/': { router: router, catalog: catalog.base }
+  };
+}
 
 module.exports = router;
+module.exports.mounts = mounts;
