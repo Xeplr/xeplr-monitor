@@ -47,6 +47,8 @@ Each route checks its own permission (`requireApi` from `@xeplr/base-apis`) agai
 
 A route somebody's roles do not include answers 403, and the page says so.
 
+**Every URL is registered with auth, by path.** At startup the API sends auth what each router serves (`api/routes/catalog.js` for its own; `@xeplr/backups`' and `@xeplr/jobs`' own catalogs for theirs), with the mount prefix applied (`@xeplr/base-apis` `createApp` routes `{ router, catalog }`). Auth adds a `METHOD /path` row for each route it lacks, and gives it the roles of the label row that guards it today (`label: 'Start, stop, restart or kill a service'`), or of its group when it names none. So the auth gate itself, not only each route's `requireApi`, knows who may reach `/api/monitor/services/:unit/restart`. Rows already there are never changed; nothing is deleted. You do nothing: the API registers again on every start, and the auth log says what it added.
+
 **App settings** (the settings menu, top right) is **Super Admin only**: `settings:app`, three `system`-scope APIs (`api/migrations-auth/0009_app_settings.sql`) that no other role — CompanyAdmin included — is ever given, because they rewrite the whole install. Every setting in `production.env`, changed in place (`@xeplr/ui-setup` on `/api/app-settings`, `@xeplr/setup` `settingsRouter`): secrets show only *set*, `ENCRYPTION_KEY` and `AUTH_JWT_SECRET` can never be changed there, a new database login is signed in to before anything is written, each change is recorded in `settings_audit` (who, when, which names — never values), and both services restart into it (exit 75, `Restart=always`).
 
 ## How a service is doing
@@ -181,6 +183,7 @@ npm test          # at the root: the API's tests (api/test)
 ```
 
 - `test/apiRoleMappings.test.cjs` — the auth catalog built from `migrations-auth`: every route `routes/monitor.js` checks has its `apis` row, every row a group, every group a role besides Super Admin, and the Monitor menu row is the key the side rail uses.
+- `test/catalog.test.cjs` — what the API registers with auth (`routes/catalog.js`) is exactly what its routers serve, listed from the real routers; every label is an `apis` row of `migrations-auth` in the route's group; the backups and jobs routers are mounted with their own catalogs.
 - `test/systemd.test.cjs` — `lib/systemd` against a real systemd: a small unit written into `/run/systemd/system`, then read (what runs it, memory against its limit, CPU %, its processes), followed, searched, restarted, killed, stopped and started; and `deploy/control.sh` through sudo — refusing a name that is not plain, an option, another action, a second name — then starting, restarting, killing and stopping a service; and `test/host.test.cjs` — the Home page's numbers: memory the way `free` counts it, CPU use from two readings, and on Linux the same figures as `free -b` and `df` on that machine. Needs Linux with systemd and passwordless sudo — GitHub's ubuntu runners have both, so CI runs it; elsewhere it is skipped and says why.
 
 - `test/stats.test.cjs` — the history: request lines (ids out, query strings dropped), counts per minute, CPU over the minute and spikes, journal lines; on a real Postgres, a read written with its cursor and the next started from it, the three routes (steps, the spike kept, permission, 30-day limit), pruning, and **leaving the page stops the query in Postgres** (gone from `pg_stat_activity`); on Linux with systemd, a real service's log read from journald, counted, and never counted twice.
@@ -192,6 +195,7 @@ npm test          # at the root: the API's tests (api/test)
 | Rule | Why |
 |---|---|
 | Every route checks its own permission, and has its `apis` row, group and role grants in `migrations-auth`, in the same change. | The catalog is the only place that says who can reach a URL. |
+| Every route is in `api/routes/catalog.js` (with its group, and its `requireApi` name as `label`), and every mounted package router carries its package's catalog. | Auth then holds a row for every path the API serves, so it can refuse one it does not know. |
 | sudoers allows one command, which takes one action and one plain name. | No wildcard, no shell, nothing else run as root. |
 | The monitor's tables are real tables (`monitor_services`, `monitor_audit`). | Who watched what and who did what are queries. |
 | No setting for where data lives is defaulted; folders are absolute. | A wrong-but-present value reads as empty data, not as an error. |
