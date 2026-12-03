@@ -1,6 +1,6 @@
 {
   "name": "@xeplr/monitor",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "See a server and control its systemd services from a web page: how each is doing, start / stop / restart / kill, live logs, memory, CPU, requests and errors over time, database backups to S3. A xeplr app: run `npx @xeplr/monitor` on the server to install it there.",
   "license": "MIT",
   "repository": {
