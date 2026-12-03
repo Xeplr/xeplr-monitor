@@ -104,6 +104,14 @@ function cacheByGroup(totalCache, root) {
 // CPU use needs two readings of /proc/stat's first line: the share of the
 // time between them that was not idle.
 var lastCpu = null;
+/** /proc/stat's first line as CPU ticks: { idle, total } (idle counts iowait), or null. */
+function cpuTicks(text) {
+  var m = /^cpu\s+(.+)$/m.exec(String(text || ''));
+  if (!m) return null;
+  var f = m[1].trim().split(/\s+/).map(Number);
+  return { idle: f[3] + (f[4] || 0), total: f.reduce(function(a, b) { return a + b; }, 0) };
+}
+
 function cpuUse(text, at) {
   var m = /^cpu\s+(.+)$/m.exec(String(text || ''));
   if (!m) return null;
@@ -177,4 +185,4 @@ function stats() {
   };
 }
 
-module.exports = { stats: stats, meminfo: meminfo, memoryOf: memoryOf, memoryStat: memoryStat, cacheByGroup: cacheByGroup, disks: disks, cpuUse: cpuUse, DISK_TYPES: DISK_TYPES };
+module.exports = { stats: stats, meminfo: meminfo, memoryOf: memoryOf, memoryStat: memoryStat, cacheByGroup: cacheByGroup, disks: disks, cpuUse: cpuUse, cpuTicks: cpuTicks, readText: readText, DISK_TYPES: DISK_TYPES };

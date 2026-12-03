@@ -311,6 +311,70 @@ function follow(unit, onLine, onEnd) {
   return function stop() { try { child.kill('SIGTERM'); } catch (e) { /* already gone */ } };
 }
 
+/**
+ * Read a unit's log from where the last read stopped — after `cursor`, or
+ * since `since` when there is none — streamed, `onEntry({ at, priority,
+ * message })` for each line, so a busy minute is never held in memory whole.
+ * → { cursor, lines }: the cursor to start from next time. Ended at
+ * `limitMs`; what was read until then still counts.
+ */
+function readNew(unit, o, onEntry) {
+  o = o || {};
+  var argv = readArgs(unit, o);
+  var child = cfg.sudo === 'all' ? spawn('sudo', ['-n', cfg.journalctl].concat(argv)) : spawn(cfg.journalctl, argv);
+  var rest = '';
+  var cursor = o.cursor || null;
+  var lines = 0;
+  function take(l) {
+    var e = entryOf(l);
+    if (!e) return;
+    cursor = e.cursor || cursor;
+    lines++;
+    onEntry(e);
+  }
+  return new Promise(function(resolve, reject) {
+    var timer = setTimeout(function() { try { child.kill('SIGTERM'); } catch (e) { /* gone */ } }, o.limitMs || READ_LIMIT_MS);
+    if (timer.unref) timer.unref();
+    child.stdout.on('data', function(chunk) {
+      var parts = (rest + chunk.toString('utf8')).split('\n');
+      rest = parts.pop();
+      parts.forEach(take);
+    });
+    var errText = '';
+    child.stderr.on('data', function(c) { errText += c.toString('utf8'); });
+    child.on('error', function(e) { clearTimeout(timer); reject(e); });
+    child.on('close', function(code, signal) {
+      clearTimeout(timer);
+      take(rest);
+      if (code && !signal) return reject(new Error(errText.trim() || 'journalctl ended (' + code + ')'));
+      resolve({ cursor: cursor, lines: lines });
+    });
+  });
+}
+
+/** journalctl's arguments for readNew: after the cursor, or since a time (default a minute ago). */
+function readArgs(unit, o) {
+  var argv = ['-u', unitName(unit), '-o', 'json', '--no-pager', '--output-fields=MESSAGE,PRIORITY'];
+  if (o && o.cursor) argv.push('--after-cursor', String(o.cursor));
+  else argv.push('--since', stamp((o && o.since) || new Date(Date.now() - 60000), 'since'));
+  return argv;
+}
+
+/** One line of `journalctl -o json` → { at (ms), priority, message, cursor }, or null. */
+function entryOf(text) {
+  if (!text) return null;
+  var e;
+  try { e = JSON.parse(text); } catch (err) { return null; }
+  var msg = e.MESSAGE;
+  if (Array.isArray(msg)) msg = Buffer.from(msg).toString('utf8'); // not valid UTF-8 as sent: journalctl gives the bytes
+  return {
+    at: Math.floor(Number(e.__REALTIME_TIMESTAMP) / 1000),
+    priority: e.PRIORITY === undefined ? 6 : Number(e.PRIORITY),
+    message: msg === undefined || msg === null ? '' : String(msg),
+    cursor: e.__CURSOR || null
+  };
+}
+
 /** The unit this process itself runs in (from its cgroup), or null — so the monitor never stops itself. */
 function selfUnit() {
   try {
@@ -320,4 +384,4 @@ function selfUnit() {
   } catch (e) { return null; }
 }
 
-module.exports = { configure: configure, unitName: unitName, status: status, act: act, processes: processes, forgetGone: forgetGone, commandsOf: commandsOf, logs: logs, follow: follow, selfUnit: selfUnit, lineOf: lineOf, ACTIONS: ACTIONS, MAX_LINES: MAX_LINES };
+module.exports = { configure: configure, unitName: unitName, status: status, act: act, processes: processes, forgetGone: forgetGone, commandsOf: commandsOf, logs: logs, follow: follow, readNew: readNew, readArgs: readArgs, entryOf: entryOf, selfUnit: selfUnit, lineOf: lineOf, ACTIONS: ACTIONS, MAX_LINES: MAX_LINES };

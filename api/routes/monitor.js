@@ -10,6 +10,12 @@
 //   GET    /services/:unit/logs         ?lines=&since=&until=&grep=&level= — oldest first
 //   GET    /services/:unit/logs/live    the log as it is written (server-sent events)
 //   GET    /audit                       ?limit= — who did what, newest first
+//   GET    /services/:unit/history      ?from=&to= — memory, CPU, spikes, log counts, requests over time
+//   GET    /history                     ?from=&to= — the server's memory and CPU over time
+//   GET    /traffic                     ?unit=&from=&to=&limit= — requests by address, the busiest first
+//
+// The history is what lib/stats.js recorded each minute (the monitor-sample
+// job); its reads are stoppable — leaving the page cancels them in Postgres.
 //
 // Each route checks its own permission (requireApi): the names are the `apis`
 // rows in migrations-auth/0006_monitor.sql, granted to roles there. Every
@@ -19,6 +25,8 @@ var { requireApi } = require('@xeplr/base-apis');
 var systemd = require('../lib/systemd');
 var services = require('../lib/services');
 var host = require('../lib/host');
+var stats = require('../lib/stats');
+var { stoppable } = require('@xeplr/base-apis').genericController;
 
 // The `apis` rows these routes are checked against — the same names as
 // migrations-auth/0006_monitor.sql. Changing one here means changing it there.
@@ -32,8 +40,29 @@ var API = {
   add: 'Add a monitored service',
   edit: 'Edit a monitored service',
   remove: 'Remove a monitored service',
-  audit: 'Read the monitor audit log'
+  audit: 'Read the monitor audit log',
+  history: 'View service history',
+  serverHistory: 'View server history',
+  traffic: 'View service requests'
 };
+
+// A read of the history on one held connection: the person leaving the page
+// cancels it in Postgres; Postgres ends it at the time limit regardless.
+function history(fn) {
+  return async function(req, res, next) {
+    var stopper = null;
+    try {
+      stopper = await stoppable(req, res, require('../models').MonitoredService.knex(), 30000);
+      var out = await fn(req, stopper);
+      if (!res.headersSent) res.json(out);
+    } catch (err) {
+      if (stopper && stopper.stopped()) return; // nobody is waiting
+      if (!res.headersSent) next(err);
+    } finally {
+      if (stopper) await stopper.release();
+    }
+  };
+}
 
 // How it asks systemd, read once at startup.
 // MONITOR_CONTROL_COMMAND: the root-owned command sudoers allows (the deploy
@@ -145,6 +174,18 @@ router.get('/services/:unit/logs/live', requireApi(API.live), answer(async funct
     stop();
     live.set(me, Math.max((live.get(me) || 1) - 1, 0));
   });
+}));
+
+router.get('/services/:unit/history', requireApi(API.history), history(async function(req, stopper) {
+  return stats.serviceHistory(stopper, await unitOf(req), req.query);
+}));
+
+router.get('/history', requireApi(API.serverHistory), history(function(req, stopper) {
+  return stats.serverHistory(stopper, req.query);
+}));
+
+router.get('/traffic', requireApi(API.traffic), history(function(req, stopper) {
+  return stats.traffic(stopper, req.query);
 }));
 
 router.get('/audit', requireApi(API.audit), answer(async function(req) {
