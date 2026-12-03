@@ -73,6 +73,22 @@ fi
 # ── its own user, which reads the journal ────────────────────────────────
 id "$USER_NAME" >/dev/null 2>&1 || { useradd -r -m -d "$VAR" -s /usr/sbin/nologin "$USER_NAME"; say "User $USER_NAME made"; }
 usermod -aG systemd-journal "$USER_NAME"
+
+# ── the Node its services run on: one THEIR user can run ─────────────────
+# The services run as $USER_NAME, not as whoever runs this. A Node from nvm
+# lives in that person's home (/root/.nvm/…), which $USER_NAME cannot enter:
+# systemd then fails every start with "Permission denied" (status 203/EXEC).
+# So the Node found above is used only if $USER_NAME can run it; else the
+# server's own (/usr/bin, /usr/local/bin). Checked before anything changes,
+# so a refusal leaves the running install as it was.
+SERVICE_NODE=""
+for candidate in "$NODE" /usr/bin/node /usr/local/bin/node; do
+  [ -x "$candidate" ] || continue
+  major=$(sudo -u "$USER_NAME" "$candidate" -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)
+  if [ -n "$major" ] && [ "$major" -ge 20 ]; then SERVICE_NODE=$candidate; break; fi
+done
+[ -n "$SERVICE_NODE" ] || stop "the monitor's services run as $USER_NAME, which cannot run Node.js at $NODE (in a home folder, e.g. from nvm) and there is no Node.js 20+ at /usr/bin or /usr/local/bin. Install Node.js system-wide (e.g. NodeSource's package), then run this again — the running install was not changed"
+[ "$SERVICE_NODE" = "$NODE" ] || say "Services run on $SERVICE_NODE ($NODE is in a home folder $USER_NAME cannot enter)"
 mkdir -p "$VAR/logs" "$VAR/data" "$SHARED" "$APP/releases"
 chown -R "$USER_NAME:$USER_NAME" "$VAR" && chmod 750 "$VAR"
 
@@ -168,10 +184,10 @@ UNIT
 }
 # Restart=always is also how settings take effect: the setup page and App
 # settings exit 75 after writing $ENV_FILE, and systemd starts them again.
-unit xeplr-monitor-auth "xeplr-monitor: sign-in (@xeplr/auth)" "$NODE $APP/current/api/bin/auth.js" ""
+unit xeplr-monitor-auth "xeplr-monitor: sign-in (@xeplr/auth)" "$SERVICE_NODE $APP/current/api/bin/auth.js" ""
 # The API controls services: the journal group reads their logs; sudo needs
 # to gain privileges, so NoNewPrivileges stays off — sudoers is the limit.
-unit xeplr-monitor-api "xeplr-monitor: the API (services, logs, start/stop)" "$NODE $APP/current/api/bin/www" "SupplementaryGroups=systemd-journal"
+unit xeplr-monitor-api "xeplr-monitor: the API (services, logs, start/stop)" "$SERVICE_NODE $APP/current/api/bin/www" "SupplementaryGroups=systemd-journal"
 systemctl daemon-reload
 systemctl enable xeplr-monitor-auth xeplr-monitor-api >/dev/null 2>&1
 systemctl restart xeplr-monitor-auth xeplr-monitor-api
