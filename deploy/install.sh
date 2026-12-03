@@ -1,14 +1,14 @@
-# XEPLR-MONITOR, INSTALLED OR UPDATED ON A SERVER — run as root by
-# deploy/deploy.js over SSH: it puts the XM_* values above this file and sends
-# both on SSH's input, so no value is ever a file or a command-line argument
-# on the server. Safe to run again: it installs a new release beside the old
+# XEPLR-MONITOR, INSTALLED OR UPDATED ON THIS SERVER — run as root by
+# deploy/deploy.js on the server itself: it puts the XM_* values above this
+# file and sends both on bash's input, so no value is ever a file or a
+# command-line argument. Safe to run again: it installs a new release beside the old
 # one, keeps the settings (and so every secret and sign-in), and switches over.
 #
 #   XM_UPDATE      1: only install this version and restart — every other value
 #                  is read from the settings the first deploy wrote; nginx and its
 #                  certificate are left alone
-#   XM_TARBALL     the app's source, already copied to the server (deploy --source)
-#   XM_REF         or: the GitHub ref of Xeplr/xeplr-monitor to fetch (main, a tag)
+#   XM_SOURCE_DIR  the app's source, a folder on this server: the copy the
+#                  installer itself runs from (a clone, or what npx fetched)
 #   XM_PORT_BASE   ui slot; the sign-in service is +1, the API +2 (19400 → 19401, 19402)
 #   XM_DB_HOST, XM_DB_PORT, XM_DB_USER, XM_DB_PASSWORD
 #                  the Postgres it uses (a user that may create databases);
@@ -79,15 +79,11 @@ chown -R "$USER_NAME:$USER_NAME" "$VAR" && chmod 750 "$VAR"
 # ── this release: the source, its packages, the page built ───────────────
 REL=$APP/releases/$(date -u +%Y%m%d%H%M%S)
 mkdir -p "$REL"
-if [ -n "${XM_TARBALL:-}" ]; then
-  tar -xzf "$XM_TARBALL" -C "$REL" && rm -f "$XM_TARBALL"
-  say "Source: the copy sent from your machine"
-else
-  command -v curl >/dev/null || stop "curl is not installed"
-  curl -fsSL "https://codeload.github.com/Xeplr/xeplr-monitor/tar.gz/$XM_REF" | tar -xz -C "$REL" --strip-components=1 \
-    || stop "could not fetch Xeplr/xeplr-monitor at \"$XM_REF\""
-  say "Source: Xeplr/xeplr-monitor at $XM_REF"
-fi
+# The copy the installer runs from; nothing is fetched.
+[ -n "${XM_SOURCE_DIR:-}" ] && [ -d "$XM_SOURCE_DIR" ] || stop "no source folder to install from (run deploy/deploy.js)"
+tar -C "$XM_SOURCE_DIR" --exclude=node_modules --exclude=.git -cf - . | tar -xf - -C "$REL" \
+  || stop "could not copy the source from $XM_SOURCE_DIR"
+say "Source: $XM_SOURCE_DIR"
 [ -f "$REL/api/bin/www" ] && [ -f "$REL/ui/package.json" ] || stop "that source is not xeplr-monitor (no api/bin/www or ui/)"
 say "Installing packages (api, ui)"
 (cd "$REL/api" && npm ci --no-fund --no-audit --no-update-notifier --loglevel=error >/dev/null)

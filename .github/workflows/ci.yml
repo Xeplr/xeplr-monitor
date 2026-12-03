@@ -4,7 +4,7 @@
 # the page built, as the deploy builds it.
 #
 # This is an app, not an npm package: nothing is published from here. It is
-# deployed with deploy/deploy.js (README: Deploy).
+# installed with deploy/deploy.js, run on the server itself (README: Install on a server).
 
 name: CI
 

@@ -2,13 +2,13 @@
   "name": "xeplr-monitor",
   "version": "1.0.0",
   "private": true,
-  "description": "A xeplr app that shows and controls a server's systemd services: how each is doing, start / stop / restart / kill, live logs. This root holds only the deploy command; the app is api/ and ui/.",
+  "description": "A xeplr app that shows and controls a server's systemd services: how each is doing, start / stop / restart / kill, live logs. This root holds only the installer, run on the server itself; the app is api/ and ui/.",
   "license": "MIT",
   "bin": {
-    "xeplr-monitor-deploy": "deploy/deploy.js"
+    "xeplr-monitor-install": "deploy/deploy.js"
   },
   "scripts": {
-    "deploy": "node deploy/deploy.js",
+    "install-here": "node deploy/deploy.js",
     "test": "npm --prefix api test"
   },
   "dependencies": {
