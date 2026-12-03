@@ -29,7 +29,7 @@ var OPTIONS = {
   'redis-host': 'Redis host?',
   'redis-port': 'Redis port?',
   'admin-email': 'Super Admin email, to sign in with?',
-  domain: 'Its own web address for nginx, e.g. monitor.xeplr.com (blank: leave nginx alone)?'
+  domain: 'Its own web address, e.g. monitor.xeplr.com (for nginx and the links in its emails)?'
 };
 var DEFAULTS = { ports: '19400', 'db-port': '5432', 'db-user': 'postgres', 'redis-host': '127.0.0.1', 'redis-port': '6379' };
 
@@ -93,6 +93,7 @@ async function gather(given, session) {
   } else if (v.adminPassword && adminPasswordProblem(v.adminPassword)) throw new Error('XM_ADMIN_PASSWORD: ' + adminPasswordProblem(v.adminPassword));
 
   await askFor('domain', function(x) { return !x || /^[A-Za-z0-9.-]+$/.test(x) ? true : 'A web address like monitor.xeplr.com.'; });
+  if (!v.domain) session.say('  No web address: on a first install the monitor opens its setup page and asks for one before anyone can sign in.');
   if (v.domain && v.certbot === undefined && !v['no-certbot']) v.certbot = (await session.confirm('  Get an https certificate for it with certbot now?', true)) ? 'y' : 'n';
   return v;
 }
