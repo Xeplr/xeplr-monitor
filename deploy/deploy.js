@@ -5,10 +5,10 @@
 // laptop. Secrets are made on the server; passwords are typed (hidden) and
 // go only to the installer, on its input.
 //
-// ON THE SERVER (asked when it runs on a Linux machine with systemd and no
-// --host is given, or --here): the installer runs here as root (sudo asks
-// once, first) and installs the copy it was started from — nothing is
-// fetched a second time.
+// ON THE SERVER (on Linux, always — unless --host names another one): the
+// installer runs here as root (sudo asks once, first) and installs the copy
+// it was started from — nothing is fetched a second time, and no server is
+// asked for: it is the one you are on.
 //
 //   npx -y github:Xeplr/xeplr-monitor                    on the server: install here
 //   npx -y github:Xeplr/xeplr-monitor --update           on the server: a new version, nothing asked
@@ -161,11 +161,6 @@ function installs(v) {
 /** This installer's own folder: the whole app, as npx (or a checkout) put it here. */
 var SELF = path.resolve(__dirname, '..');
 
-/** Linux with systemd: a machine the monitor can run on, so "here" is a fair first guess. */
-function looksLikeAServer() {
-  return process.platform === 'linux' && fs.existsSync('/run/systemd/system');
-}
-
 function isRoot() { return typeof process.getuid === 'function' && process.getuid() === 0; }
 
 /**
@@ -273,7 +268,7 @@ async function main() {
     Object.keys(OPTIONS).forEach(function(k) { if (OPTIONS[k]) console.log('  --' + k.padEnd(12) + OPTIONS[k].replace(/\?$/, '') + (DEFAULTS[k] ? ' (default ' + DEFAULTS[k] + ')' : '')); });
     console.log('  --source <dir>  install a local checkout\'s HEAD instead of fetching --ref from GitHub');
     console.log('  --certbot / --no-certbot, --yes (deploy without asking to confirm)');
-    console.log('  --here          install on this machine (asked when it is Linux with systemd and no --host is given)');
+    console.log('  --here          install on this machine (on Linux, the default unless --host is given)');
     console.log('  --update        only a new version, asks nothing else: on the server with --here, else --host, --user, --key');
     return;
   }
@@ -281,13 +276,11 @@ async function main() {
   if (given.here && process.platform !== 'linux') throw new Error('--here installs on this machine, and the monitor runs on Linux with systemd only');
   // On a server, sudo asks its password first, before any question: sudo reads
   // the terminal itself, and the questions keep stdin from here on.
-  var onServer = given.here || (given.host === undefined && looksLikeAServer());
-  if (onServer) sudoFirst();
+  // On Linux it is the server: installed here, unless --host names another.
+  if (given.host === undefined && process.platform === 'linux') given.here = true;
+  if (given.here) sudoFirst();
   var session = createSession();
   try {
-    if (onServer && !given.here) {
-      given.here = await session.confirm('  Install xeplr-monitor here, on this server (' + os.hostname() + ')?', true);
-    }
     if (given.update) {
       var u = await gatherUpdate(given, session);
       session.say('\n  Updating ' + (u.here ? 'this server' : (u.user ? u.user + '@' : '') + u.host) + ' to ' + installs(u) + '. Everything else stays as it is.\n');

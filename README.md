@@ -90,7 +90,7 @@ The deploy installs `pg_dump` and `mysqldump` (`postgresql-client`, `default-mys
 npx -y github:Xeplr/xeplr-monitor
 ```
 
-On Linux with systemd it asks first whether to install **here** (`--here` says so up front), then `sudo` asks its password once — before any question, so the install never stops for it — and it installs **the copy it was started from**: nothing is fetched a second time. Run as root, there is no sudo step. What the server needs first: Node.js 20+ and npm, systemd with D-Bus, Postgres and Redis (on it or reachable from it), and nginx + certbot for a web address.
+On Linux it installs **here**, on the machine it runs on — no server is asked for (`--host` names another one instead). `sudo` asks its password once — before any question, so the install never stops for it — and it installs **the copy it was started from**: nothing is fetched a second time. Run as root, there is no sudo step. What the server needs first: Node.js 20+ and npm, systemd with D-Bus, Postgres and Redis (on it or reachable from it), and nginx + certbot for a web address.
 
 **Or from your laptop, over SSH** — the same questions, with the server's first:
 
