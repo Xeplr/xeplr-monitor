@@ -1,13 +1,15 @@
 # XEPLR-MONITOR, INSTALLED OR UPDATED ON A SERVER — run as root by
-# deploy/deploy.js over SSH: it puts the XM_* values above this file and sends
-# both on SSH's input, so no value is ever a file or a command-line argument
-# on the server. Safe to run again: it installs a new release beside the old
+# deploy/deploy.js, on the server itself (--here) or over SSH: it puts the
+# XM_* values above this file and sends both on bash's input, so no value is
+# ever a file or a command-line argument on the server. Safe to run again: it installs a new release beside the old
 # one, keeps the settings (and so every secret and sign-in), and switches over.
 #
 #   XM_UPDATE      1: only install this version and restart — every other value
 #                  is read from the settings the first deploy wrote; nginx and its
 #                  certificate are left alone
-#   XM_TARBALL     the app's source, already copied to the server (deploy --source)
+#   XM_SOURCE_DIR  the app's source, a folder on this server (deploy --here: the
+#                  copy the installer itself was started from)
+#   XM_TARBALL     or: the app's source, already copied to the server (deploy --source)
 #   XM_REF         or: the GitHub ref of Xeplr/xeplr-monitor to fetch (main, a tag)
 #   XM_PORT_BASE   ui slot; the sign-in service is +1, the API +2 (19400 → 19401, 19402)
 #   XM_DB_HOST, XM_DB_PORT, XM_DB_USER, XM_DB_PASSWORD
@@ -79,7 +81,12 @@ chown -R "$USER_NAME:$USER_NAME" "$VAR" && chmod 750 "$VAR"
 # ── this release: the source, its packages, the page built ───────────────
 REL=$APP/releases/$(date -u +%Y%m%d%H%M%S)
 mkdir -p "$REL"
-if [ -n "${XM_TARBALL:-}" ]; then
+if [ -n "${XM_SOURCE_DIR:-}" ]; then
+  # On the server itself: the copy the installer was started from, nothing fetched again.
+  tar -C "$XM_SOURCE_DIR" --exclude=node_modules --exclude=.git -cf - . | tar -xf - -C "$REL" \
+    || stop "could not copy the source from $XM_SOURCE_DIR"
+  say "Source: $XM_SOURCE_DIR"
+elif [ -n "${XM_TARBALL:-}" ]; then
   tar -xzf "$XM_TARBALL" -C "$REL" && rm -f "$XM_TARBALL"
   say "Source: the copy sent from your machine"
 else

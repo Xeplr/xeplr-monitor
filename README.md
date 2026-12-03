@@ -82,26 +82,36 @@ A file that changes while it is read (a log being written) does not fail the run
 
 The deploy installs `pg_dump` and `mysqldump` (`postgresql-client`, `default-mysql-client`) when missing. `pg_dump` must be at least as new as the Postgres it backs up.
 
-## Deploy to a server, from your laptop
+## Install on a server
+
+**On the server itself** — sign in to it as usual, then:
 
 ```bash
-npx -y github:Xeplr/xeplr-monitor                  # the latest main
+npx -y github:Xeplr/xeplr-monitor
+```
+
+On Linux with systemd it asks first whether to install **here** (`--here` says so up front), then `sudo` asks its password once — before any question, so the install never stops for it — and it installs **the copy it was started from**: nothing is fetched a second time. Run as root, there is no sudo step. What the server needs first: Node.js 20+ and npm, systemd with D-Bus, Postgres and Redis (on it or reachable from it), and nginx + certbot for a web address.
+
+**Or from your laptop, over SSH** — the same questions, with the server's first:
+
+```bash
+npx -y github:Xeplr/xeplr-monitor --host <server>  # the latest main
 npx -y github:Xeplr/xeplr-monitor --ref v1.0.0     # a tag
 node deploy/deploy.js --source .                   # from a checkout: its committed HEAD
 ```
 
 It asks for what it needs as it goes and stores nothing — not in this public repository, not on your laptop:
 
-- **The server:** host (or a `~/.ssh/config` name), SSH login, port, key file. The same SSH access BI's deploy uses; the login needs **passwordless sudo**.
-- **The monitor:** which version, and its ports (19400: sign-in on 19401, the API on 19402).
+- **The server** (from a laptop only): host (or a `~/.ssh/config` name), SSH login, port, key file. The same SSH access BI's deploy uses; the login needs **passwordless sudo**.
+- **The monitor:** which version (from a laptop only), and its ports (19400: sign-in on 19401, the API on 19402).
 - **Postgres and Redis** it uses: host, port, user, and the passwords (hidden). The Postgres user must be allowed to create databases. On a re-deploy, an empty database host keeps the login set before.
 - **The Super Admin:** email and password (hidden, twice; empty keeps the one set before). More people are added in the app.
 - **Its web address** for nginx (optional), with an https certificate from certbot.
 
-Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` on the server as root, sent on SSH's input — no value is a file or a command-line argument there. The install:
+Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` as root — on this machine, or on the server sent on SSH's input — with the answers on its input: no value is a file or a command-line argument there. The install:
 
 1. makes the `xeplr-monitor` user (in `systemd-journal`) and `/var/lib/xeplr-monitor/logs`;
-2. puts the release in `/opt/xeplr-monitor/releases/<time>`: the source (fetched from GitHub, or sent from your checkout), `npm ci` in `api/` and `ui/`, and the page built;
+2. puts the release in `/opt/xeplr-monitor/releases/<time>`: the source (the installer's own copy on the server, fetched from GitHub when deployed from a laptop, or sent from your checkout), `npm ci` in `api/` and `ui/`, and the page built;
 3. writes `/opt/xeplr-monitor/shared/production.env` (`deploy/settings.cjs`, through the app's own `api/setup.schema.js` and `@xeplr/setup` `prepare()`; owned by the `xeplr-monitor` user, 600, because App settings rewrites it): **`ENCRYPTION_KEY` and `AUTH_JWT_SECRET` are made on the server the first time and kept on every later deploy**, so nobody is signed out; the database login is encrypted with `@xeplr/utils` and its plain password cleared; an empty Super Admin password on a first deploy is generated into `shared/FIRST_LOGIN` (never printed). **A missing answer does not fail the deploy**: with no database login (or no web address for the email links) the API comes up on its **setup page** — `https://<domain>/setup`, or `http://127.0.0.1:19402/setup` over an SSH tunnel, behind the one-time code in `shared/SETUP_CODE` — asks for the rest, and restarts into the app; sign-in waits meanwhile;
 4. creates the two databases if missing and runs the sign-in migrations (users, roles, the monitor's permissions) — after the setup page, the API and the sign-in service make theirs when they start;
 5. installs the control command and writes `/etc/sudoers.d/xeplr-monitor` naming that command alone (checked with `visudo` first), then checks the monitor's user can ask systemd (D-Bus);
@@ -112,14 +122,15 @@ Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` on 
 ### Updating to a new version
 
 ```bash
-npx -y github:Xeplr/xeplr-monitor#main --update --host <server> --user <login> --key <key file>
+npx -y github:Xeplr/xeplr-monitor#main --update                                              # on the server
+npx -y github:Xeplr/xeplr-monitor#main --update --host <server> --user <login> --key <key file>  # from a laptop
 ```
 
-Only the server. The version is `--ref` (default `main`; a tag or commit hash for a particular one), or `--source <checkout>` for your committed HEAD. Everything else is read on the server from the settings the first deploy wrote, which are kept as they are, and **nginx and its certificate are left alone**. It installs the new release, runs any new migrations, and restarts the two services, checking both answer. It asks nothing and does not stop to confirm. Before a first deploy it refuses and says so. To change an answer (a password, the address), run the full deploy instead.
+On the server, the version is the copy npx fetched (`#main`, or `#v1.2.0` for a tag). From a laptop, only the server is asked; the version is `--ref` (default `main`; a tag or commit hash for a particular one), or `--source <checkout>` for your committed HEAD. Everything else is read on the server from the settings the first deploy wrote, which are kept as they are, and **nginx and its certificate are left alone**. It installs the new release, runs any new migrations, and restarts the two services, checking both answer. It asks nothing and does not stop to confirm. Before a first deploy it refuses and says so. To change an answer (a password, the address), run the full deploy instead.
 
 ### Every answer as an argument
 
-Every value except the passwords can be given as an argument (`--help` lists them); the passwords can come from `XM_DB_PASSWORD`, `XM_REDIS_PASSWORD`, `XM_ADMIN_PASSWORD` for a script. It stops, saying why, when SSH sign-in fails, sudo needs a password, Node.js 20+ or npm is missing, the source cannot be fetched, Postgres refuses, systemd or D-Bus is missing, sudoers is invalid, a service does not answer, or nginx refuses the site.
+Every value except the passwords can be given as an argument (`--help` lists them); the passwords can come from `XM_DB_PASSWORD`, `XM_REDIS_PASSWORD`, `XM_ADMIN_PASSWORD` for a script. It stops, saying why, when SSH sign-in fails, sudo is refused or needs a password, Node.js 20+ or npm is missing, the source cannot be fetched, Postgres refuses, systemd or D-Bus is missing, sudoers is invalid, a service does not answer, or nginx refuses the site.
 
 Keep the ports closed in the firewall (our security group allows only 22, 80 and 443): nginx is the way in.
 

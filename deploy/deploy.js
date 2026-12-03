@@ -1,10 +1,21 @@
 #!/usr/bin/env node
-// DEPLOY XEPLR-MONITOR TO A SERVER, FROM YOUR LAPTOP — over SSH, asking for
-// what it needs as it goes. Nothing is stored: not in this (public)
-// repository, not on your laptop. Secrets are made on the server; passwords
-// are typed (hidden) and go only to the server, on SSH's input.
+// INSTALL XEPLR-MONITOR ON A SERVER — on the server itself (signed in there,
+// the usual way), or from your laptop over SSH. It asks for what it needs as
+// it goes. Nothing is stored: not in this (public) repository, not on your
+// laptop. Secrets are made on the server; passwords are typed (hidden) and
+// go only to the installer, on its input.
 //
-//   npx -y github:Xeplr/xeplr-monitor                    the latest main
+// ON THE SERVER (asked when it runs on a Linux machine with systemd and no
+// --host is given, or --here): the installer runs here as root (sudo asks
+// once, first) and installs the copy it was started from — nothing is
+// fetched a second time.
+//
+//   npx -y github:Xeplr/xeplr-monitor                    on the server: install here
+//   npx -y github:Xeplr/xeplr-monitor --update           on the server: a new version, nothing asked
+//
+// FROM YOUR LAPTOP, over SSH:
+//
+//   npx -y github:Xeplr/xeplr-monitor --host …           the latest main
 //   npx -y github:Xeplr/xeplr-monitor --ref v1.2.0       a tag
 //   node deploy/deploy.js --source .                     this checkout's HEAD (git archive)
 //   npx -y github:Xeplr/xeplr-monitor --update --host … --user … --key …
@@ -14,7 +25,7 @@
 // (hidden) — never arguments, which would sit in the shell's history and in
 // `ps`. The questions are @xeplr/cli's (the same prompt the app was made with).
 //
-// On the server, deploy/install.sh runs as root through `sudo -n`, so the SSH
+// Over SSH, deploy/install.sh runs as root through `sudo -n`, so the SSH
 // login needs passwordless sudo (as BI's deploy login has).
 var fs = require('fs');
 var os = require('os');
@@ -45,7 +56,7 @@ function parseArgs(argv) {
   for (var i = 0; i < argv.length; i++) {
     var m = /^--([a-z-]+)(?:=(.*))?$/.exec(argv[i]);
     if (!m) throw new Error('Not an option: ' + argv[i] + ' (--help lists them)');
-    if (m[1] === 'help' || m[1] === 'yes' || m[1] === 'no-certbot' || m[1] === 'update') { out[m[1]] = true; continue; }
+    if (m[1] === 'help' || m[1] === 'yes' || m[1] === 'no-certbot' || m[1] === 'update' || m[1] === 'here') { out[m[1]] = true; continue; }
     if (m[1] === 'certbot') { out.certbot = m[2] !== undefined ? m[2] : 'y'; continue; }
     if (OPTIONS[m[1]] === undefined) throw new Error('Unknown option --' + m[1] + ' (--help lists them)');
     out[m[1]] = m[2] !== undefined ? m[2] : argv[++i];
@@ -69,13 +80,17 @@ async function gather(given, session) {
   var askFor = async function(k, validate) {
     if (v[k] === undefined) v[k] = await session.ask('  ' + OPTIONS[k], { default: DEFAULTS[k], validate: validate });
   };
-  session.say('\n  Deploy xeplr-monitor to a server. Enter takes the value in brackets.\n');
-  await askFor('host', function(x) { return x ? true : 'A server is needed.'; });
-  await askFor('user');
-  await askFor('ssh-port', function(x) { return /^\d+$/.test(x) ? true : 'A number.'; });
-  await askFor('key', function(x) { return !x || fs.existsSync(x.replace(/^~(?=\/)/, os.homedir())) ? true : 'No file there.'; });
-  if (v.key) v.key = v.key.replace(/^~(?=\/)/, os.homedir());
-  if (!v.source) await askFor('ref', function(x) { return /^[A-Za-z0-9._\/-]+$/.test(x) ? true : 'A branch or tag name.'; });
+  if (v.here) {
+    session.say('\n  Install xeplr-monitor on this server. Enter takes the value in brackets.\n');
+  } else {
+    session.say('\n  Deploy xeplr-monitor to a server. Enter takes the value in brackets.\n');
+    await askFor('host', function(x) { return x ? true : 'A server is needed.'; });
+    await askFor('user');
+    await askFor('ssh-port', function(x) { return /^\d+$/.test(x) ? true : 'A number.'; });
+    await askFor('key', function(x) { return !x || fs.existsSync(x.replace(/^~(?=\/)/, os.homedir())) ? true : 'No file there.'; });
+    if (v.key) v.key = v.key.replace(/^~(?=\/)/, os.homedir());
+    if (!v.source) await askFor('ref', function(x) { return /^[A-Za-z0-9._\/-]+$/.test(x) ? true : 'A branch or tag name.'; });
+  }
   await askFor('ports', function(x) { return /^\d{4,5}$/.test(x) ? true : 'A port number.'; });
 
   session.say('\n  The database and Redis it uses (on the server, or reachable from it).');
@@ -114,6 +129,7 @@ async function gather(given, session) {
  */
 async function gatherUpdate(given, session) {
   var v = Object.assign({ 'ssh-port': DEFAULTS['ssh-port'], ref: DEFAULTS.ref }, given);
+  if (v.here) return v;
   if (v.host === undefined) v.host = await session.ask('  ' + OPTIONS.host, { validate: function(x) { return x ? true : 'A server is needed.'; } });
   if (v.key) {
     v.key = v.key.replace(/^~(?=\/)/, os.homedir());
@@ -125,14 +141,70 @@ async function gatherUpdate(given, session) {
 function summary(v) {
   var p = Number(v.ports);
   return [
-    '  Server     ' + (v.user ? v.user + '@' : '') + v.host + (v['ssh-port'] !== '22' ? ':' + v['ssh-port'] : '') + (v.key ? ' (key ' + v.key + ')' : ''),
-    '  Installs   ' + (v.source ? 'your checkout at ' + path.resolve(v.source) + ' (its HEAD)' : 'Xeplr/xeplr-monitor at ' + v.ref),
+    '  Server     ' + (v.here ? 'this one (' + os.hostname() + ')' : (v.user ? v.user + '@' : '') + v.host + (v['ssh-port'] !== '22' ? ':' + v['ssh-port'] : '') + (v.key ? ' (key ' + v.key + ')' : '')),
+    '  Installs   ' + installs(v),
     '  Runs       sign-in on ' + (p + 1) + ', the API on ' + (p + 2) + ' (xeplr-monitor-auth, xeplr-monitor-api)',
     '  Postgres   ' + (v['db-host'] ? v['db-user'] + '@' + v['db-host'] + ':' + v['db-port'] + ' (password set)' : 'the login set before'),
     '  Redis      ' + v['redis-host'] + ':' + v['redis-port'],
     '  nginx      ' + (v.domain ? v.domain + (/^y/i.test(v.certbot || '') ? ', https (certbot)' : ', http only') : 'left alone'),
     '  Admin      ' + v['admin-email'] + (v.adminPassword ? ' (password set)' : ' (password kept)')
   ].join('\n');
+}
+
+/** What a deploy installs, in words. */
+function installs(v) {
+  if (v.source) return 'your checkout at ' + path.resolve(v.source) + ' (its HEAD)';
+  if (v.here) return 'xeplr-monitor ' + require('../package.json').version + ', the copy this installer runs from (' + SELF + ')';
+  return 'Xeplr/xeplr-monitor at ' + v.ref;
+}
+
+/** This installer's own folder: the whole app, as npx (or a checkout) put it here. */
+var SELF = path.resolve(__dirname, '..');
+
+/** Linux with systemd: a machine the monitor can run on, so "here" is a fair first guess. */
+function looksLikeAServer() {
+  return process.platform === 'linux' && fs.existsSync('/run/systemd/system');
+}
+
+function isRoot() { return typeof process.getuid === 'function' && process.getuid() === 0; }
+
+/**
+ * Root for the install, asked once and first: sudo asks its password now,
+ * before the questions, so the install itself never stops to ask.
+ */
+function sudoFirst() {
+  if (isRoot()) return;
+  var r = require('child_process').spawnSync('sudo', ['-v'], { stdio: 'inherit' });
+  if (r.error && r.error.code === 'ENOENT') throw new Error('sudo is not installed: run this as root');
+  if (r.status !== 0) throw new Error('The install needs root: sudo was refused');
+}
+
+/** install.sh as root on this machine, the values above it on bash's input (never arguments). */
+function here(input) {
+  var cmd = isRoot() ? 'bash' : 'sudo';
+  var args = isRoot() ? ['-s'] : ['-n', 'bash', '-s'];
+  return new Promise(function(resolve, reject) {
+    var child = spawn(cmd, args, { stdio: ['pipe', 'inherit', 'inherit'] });
+    child.on('error', function(e) { reject(new Error(e.message)); });
+    child.on('close', function(code) {
+      if (!code) return resolve();
+      reject(new Error(code === 1 && !isRoot() ? 'The install stopped (see above). If sudo asked for a password, run it again with sudo in front' : 'The install stopped (see above)'));
+    });
+    child.stdin.end(input);
+  });
+}
+
+/** A local checkout's committed HEAD as a file in /tmp, for --here --source. */
+function sourceFile(v) {
+  var archive = execFileSync('git', ['-C', path.resolve(v.source), 'archive', '--format=tar.gz', 'HEAD'], { maxBuffer: 256 * 1024 * 1024 });
+  var file = path.join(os.tmpdir(), 'xeplr-monitor-src-' + Date.now() + '.tgz');
+  fs.writeFileSync(file, archive, { mode: 0o600 });
+  return file;
+}
+
+function scriptWith(values) {
+  return Object.keys(values).map(function(k) { return k + '=' + quote(values[k]); }).join('\n') + '\n' +
+    fs.readFileSync(path.join(__dirname, 'install.sh'), 'utf8');
 }
 
 function ssh(v, remote, input) {
@@ -155,6 +227,12 @@ function ssh(v, remote, input) {
 }
 
 async function deploy(v) {
+  if (v.here) {
+    var src = v.source ? { XM_TARBALL: sourceFile(v) } : { XM_SOURCE_DIR: SELF };
+    var base = Object.assign({ XM_SOURCE_DIR: '', XM_TARBALL: '', XM_REF: '' }, src);
+    if (v.update) return here(scriptWith(Object.assign({ XM_UPDATE: '1' }, base)));
+    return here(scriptWith(Object.assign(base, valuesOf(v))));
+  }
   if (v.update) {
     var tar = '';
     if (v.source) {
@@ -173,16 +251,19 @@ async function deploy(v) {
     tarball = '/tmp/xeplr-monitor-src-' + Date.now() + '.tgz';
     await ssh(v, 'umask 077 && cat > ' + tarball, archive);
   }
-  var values = {
-    XM_TARBALL: tarball, XM_REF: v.ref || 'main', XM_PORT_BASE: v.ports,
+  var values = Object.assign({ XM_TARBALL: tarball, XM_REF: v.ref || 'main' }, valuesOf(v));
+  await ssh(v, 'sudo -n bash -s', scriptWith(values));
+}
+
+/** The answers as install.sh's XM_* values. */
+function valuesOf(v) {
+  return {
+    XM_PORT_BASE: v.ports,
     XM_DB_HOST: v['db-host'] || '', XM_DB_PORT: v['db-port'] || '', XM_DB_USER: v['db-user'] || '', XM_DB_PASSWORD: v.dbPassword || '',
     XM_REDIS_HOST: v['redis-host'], XM_REDIS_PORT: v['redis-port'], XM_REDIS_PASSWORD: v.redisPassword || '',
     XM_ADMIN_EMAIL: v['admin-email'], XM_ADMIN_PASSWORD: v.adminPassword || '',
     XM_DOMAIN: v.domain || '', XM_CERTBOT: v.domain && /^y/i.test(v.certbot || '') ? '1' : '0'
   };
-  var script = Object.keys(values).map(function(k) { return k + '=' + quote(values[k]); }).join('\n') + '\n' +
-    fs.readFileSync(path.join(__dirname, 'install.sh'), 'utf8');
-  await ssh(v, 'sudo -n bash -s', script);
 }
 
 async function main() {
@@ -192,14 +273,24 @@ async function main() {
     Object.keys(OPTIONS).forEach(function(k) { if (OPTIONS[k]) console.log('  --' + k.padEnd(12) + OPTIONS[k].replace(/\?$/, '') + (DEFAULTS[k] ? ' (default ' + DEFAULTS[k] + ')' : '')); });
     console.log('  --source <dir>  install a local checkout\'s HEAD instead of fetching --ref from GitHub');
     console.log('  --certbot / --no-certbot, --yes (deploy without asking to confirm)');
-    console.log('  --update        only a new version: needs --host, --user, --key (and --ref or --source); asks nothing else');
+    console.log('  --here          install on this machine (asked when it is Linux with systemd and no --host is given)');
+    console.log('  --update        only a new version, asks nothing else: on the server with --here, else --host, --user, --key');
     return;
   }
+  if (given.here && given.host) throw new Error('--here and --host: one or the other');
+  if (given.here && process.platform !== 'linux') throw new Error('--here installs on this machine, and the monitor runs on Linux with systemd only');
+  // On a server, sudo asks its password first, before any question: sudo reads
+  // the terminal itself, and the questions keep stdin from here on.
+  var onServer = given.here || (given.host === undefined && looksLikeAServer());
+  if (onServer) sudoFirst();
   var session = createSession();
   try {
+    if (onServer && !given.here) {
+      given.here = await session.confirm('  Install xeplr-monitor here, on this server (' + os.hostname() + ')?', true);
+    }
     if (given.update) {
       var u = await gatherUpdate(given, session);
-      session.say('\n  Updating ' + (u.user ? u.user + '@' : '') + u.host + ' to ' + (u.source ? 'your checkout at ' + path.resolve(u.source) + ' (its HEAD)' : 'Xeplr/xeplr-monitor at ' + u.ref) + '. Everything else stays as it is.\n');
+      session.say('\n  Updating ' + (u.here ? 'this server' : (u.user ? u.user + '@' : '') + u.host) + ' to ' + installs(u) + '. Everything else stays as it is.\n');
       await deploy(Object.assign(u, { update: true }));
       session.say('\n  Updated.');
       return;
