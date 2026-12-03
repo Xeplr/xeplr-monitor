@@ -21,11 +21,11 @@
   "files": [
     "deploy/",
     "api/",
-    "ui/",
+    "ui/dist/",
     "!api/test/",
     "!api/*.env",
     "!api/logs/",
-    "!ui/dist/",
+    "npm-shrinkwrap.json",
     "README.md",
     "LICENSE"
   ],
@@ -33,11 +33,27 @@
     "access": "public"
   },
   "scripts": {
-    "install-here": "node deploy/deploy.js",
-    "test": "npm --prefix api test"
+    "test": "cd api && node --test test/*.test.cjs",
+    "build:ui": "npm --prefix ui ci --ignore-scripts --no-audit --no-fund && npm --prefix ui run build",
+    "prepack": "npm run build:ui",
+    "install-here": "node deploy/deploy.js"
   },
   "dependencies": {
-    "@xeplr/cli": "^0.3.8"
+    "@aws-sdk/client-s3": "^3.1168.0",
+    "@aws-sdk/lib-storage": "^3.1168.0",
+    "@xeplr/actions": "^2.2.4",
+    "@xeplr/auth": "^1.3.0",
+    "@xeplr/backups": "^0.1.1",
+    "@xeplr/base-apis": "^3.1.3",
+    "@xeplr/cli": "^0.3.8",
+    "@xeplr/db": "^1.1.0",
+    "@xeplr/jobs": "^3.2.0",
+    "@xeplr/setup": "^0.2.0",
+    "@xeplr/utils": "^1.0.11",
+    "dotenv": "^17.4.2",
+    "dotenv-cli": "^8.0.0",
+    "express": "^5.2.0",
+    "mysql2": "^3.24.6"
   },
   "engines": {
     "node": ">=20"

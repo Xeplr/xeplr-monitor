@@ -97,12 +97,6 @@ jobs:
             git commit -m "chore: sync package-lock.json"
           fi
 
-      # This package's tests are the API's (npm test = npm --prefix api test),
-      # so the API's own packages go in first.
-      - name: Install the API
-        working-directory: api
-        run: npm ci --ignore-scripts
-
       # Tests run BEFORE the version bump, so a failure leaves nothing bumped,
       # tagged, published or pushed — the same clean-rollback property the
       # publish step already relies on.
@@ -122,6 +116,14 @@ jobs:
           npm version ${{ inputs.bump || 'patch' }} -m "Release v%s"
           echo "NEW_VERSION=$(node -p "require('./package.json').version")" >> $GITHUB_ENV
 
+      # The API's packages, pinned: npm honours a published package's
+      # npm-shrinkwrap.json (never its package-lock.json), so a server gets
+      # exactly the versions the tests above ran on. Made after the bump, so
+      # it carries the new version; not committed.
+      - name: Pin the API's packages
+        run: cp package-lock.json npm-shrinkwrap.json
+
+      # prepack builds the page (ui/dist), so the package is ready to run.
       - name: Publish to npm
         run: npm publish --access public
         env:
