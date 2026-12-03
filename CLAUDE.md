@@ -13,11 +13,12 @@ and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The p
 - `api/bin/www` — boot: `checkEnv({ setup })` + `setup.verify` → setup mode (`app.setupMode`) | `ensureDatabaseFor(DB_API)`, `registerApplication('xeplr-monitor')`, own migrations, `db/setup`, `lib/jobs.start()`, `app()`
 - `api/app.js` — `buildApp(extra, { setup })`: `createApp` with `setup`, `auth.publicPaths: ['/health']`, `/api/app-settings`; `setupMode()`; `./routes` required lazily (jobs' router needs its connection)
 - `api/routes/index.js` — `/health` (public), `/`, `/whoami`, `/api/monitor/connections` (`@xeplr/backups` router, audited), `/api/monitor` (`routes/monitor.js`), `/api` (`@xeplr/jobs` router, `requireApi('List jobs')`…)
-- `api/routes/monitor.js` — `API` name map + `requireApi()` per route: `/settings`, `/host`, `/services` CRUD, `/services/:unit/:action`, `/logs`, `/logs/live` (SSE), `/audit`; `change()` writes the audit row
+- `api/routes/monitor.js` — `API` name map + `requireApi()` per route: `/settings`, `/host`, `/services` CRUD, `/services/:unit/:action`, `/logs`, `/logs/live` (SSE), `/audit`, `/services/:unit/history`, `/history`, `/traffic` (`history()` wraps base-apis `stoppable`); `change()` writes the audit row
 - `api/lib/systemd.js` — `status`, `act`, `logs`, `follow`, `processes`, `unitName()` check; `run()` = execFile argument lists, never a shell
 - `api/lib/host.js` — `stats()` from `/proc` + `statfs` (`meminfo`, `memoryOf`, `cpuUse`, `disks`)
 - `api/lib/services.js` — watched services + audit (`all`, `add`, `edit`, `remove`, `audit`, `recentAudit`); `api/models/index.js` — `MonitoredService`, `MonitorAudit`
-- `api/lib/jobs.js` — `migrate()` (DB_JOBS made + jobs' migrations, backups' table in DB_API), `start()`: `jobs.init({defaultActions:false, resolveConnection: backups.resolveConnection})`, `backups.register(jobs)`, `startScheduler({intervalMs:10000})`
+- `api/lib/stats.js` — the history: `record()` (the `monitor-sample` job: `serviceRow` from `systemd.status`, `serverRow` from /proc, `systemd.readNew` from `readFrom()`'s cursor → `tally()` → `saveRead()`), `prune()` (30 days), `serviceHistory`/`serverHistory`/`traffic` (steps by `stepOf`, raw SQL held to the stopper's connection by `onConnection`); `hitOf`/`pathOf` read `@xeplr/logs` request lines
+- `api/lib/jobs.js` — `migrate()` (DB_JOBS made + jobs' migrations, backups' table in DB_API), `start()`: `jobs.init({defaultActions:false, resolveConnection: backups.resolveConnection})`, `backups.register(jobs)`, the two stats actions + `keepSchedule` system jobs (`xeplr-monitor-sample` every minute, `xeplr-monitor-prune` daily), `startScheduler({intervalMs:10000})`
 - `api/migrations/` (own tables), `api/migrations-auth/` (`apis`/`menus` rows + role grants), `api/env.required.js`
 - `ui/src/App.jsx` — routes `/home`, `/monitor`, `/connections`, `/settings/app` (`@xeplr/ui-setup` `AppSettingsPage`), ui-jobs pages; settings menu Admin + App settings; `drawerItems` by key; `ui/src/api/monitor.js` — `createMonitorApi({fetch: authFetch, stream: authEventStream, base:'/api/monitor'})`; `ui/pages.json` — web-only pages with reasons
 - `deploy/deploy.js` (the installer, run on the server itself — no remote deploy: the questions, then install.sh as root with `XM_SOURCE_DIR` = its own folder; `--update` asks nothing), `deploy/install.sh` (as root, on the server), `deploy/settings.cjs` (the deploy's answers into `production.env`, then `@xeplr/setup` `prepare()` with `api/setup.schema.js`; exit 3 = setup page needed), `deploy/control.sh` (the one sudo command)
@@ -31,6 +32,7 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - How a service is read or controlled → `api/lib/systemd.js` (names checked by `unitName`)
 - Backups (what a run does, the logins, the router) → `@xeplr/backups` repo, released first; this app only starts jobs (`api/lib/jobs.js`) and mounts the router (`api/routes/index.js`)
 - Home numbers → `api/lib/host.js` (match what `free`/`df` show)
+- What the history records or how it reads back → `api/lib/stats.js` (+ a new `migrations/000N_*.sql` for a column); how often → the cron in `lib/jobs.js` `keepSchedule`; how long kept → `KEEP_DAYS`; the charts → `@xeplr/ui-monitor` `historyFormat.js`
 - Watched services / audit log tables → `api/lib/services.js`, `api/models/`, new `api/migrations/000N_*.sql` (never edit an applied one)
 - What a page shows or does → `@xeplr/ui-monitor` repo, not here (`ui/src/pages/*.jsx` only mount it)
 - A side-rail item → `ui/src/App.jsx` `drawerItems` by **key** + its `menus` row in `migrations-auth` (same key exactly — unknown keys are dropped silently)
@@ -47,6 +49,8 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - No database name, storage folder or other "where data lives" setting is defaulted (`DB_API`, `DB_JOBS`, `XEPLR_DATA_DIR`, port all required in `api/env.required.js`); folders are absolute.
 - Every data address is under `/api` (the Vite dev server forwards `/api`, serves the rest as pages).
 - `authFetch` returns the parsed body, not a Response; a live stream is `authEventStream`.
+- History reads: raw SQL must go through `onConnection()` (a knex `raw` cannot be held to one connection, so it is wrapped as a subquery) — otherwise closing the page cancels nothing. A test watching `pg_stat_activity` must watch from outside a transaction (inside one it sees a frozen snapshot).
+- No timer for sampling: it is a system job (`keepSchedule`); CPU % in `monitor_samples` is from the job's own last reading (`lastCpu` in stats.js), never `systemd.status`' cpuPercent (that one moves with the page's 5 s poll).
 - Migrations run on boot (`api/bin/www`, `lib/jobs.migrate()`); nobody runs `migrate:up` by hand.
 
 ## Test
@@ -55,4 +59,5 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - `api/test/appSettings.test.cjs` — the route in-process on a real Postgres: permission + Super Admin (CompanyAdmin refused), no secret in the answer, save → env file + `settings_audit` row + restart; `setup.verify` on a login this key cannot read. Skipped without Postgres.
 - `api/test/setup.test.cjs` — `deploy/settings.cjs` for real (exit 3, then complete, secrets kept, login decrypts); `bin/www` in setup mode, then the app on a real Postgres (skipped without one), dropping its databases.
 - `api/test/backups.test.cjs` — the backup actions and one copy of each package. `api/test/host.test.cjs` — Home numbers vs `free -b`/`df` on Linux.
+- `api/test/stats.test.cjs` — request lines, counts, CPU/spikes; on Postgres the cursor, the three routes, pruning, a query cancelled in Postgres when the page leaves; on Linux+systemd a real unit's journal counted once.
 - `api/test/systemd.test.cjs` — a real unit in `/run/systemd/system`; needs Linux + systemd + passwordless sudo (CI's ubuntu runner), skipped elsewhere. The deploy is checked against a real server (systemd, sshd, Postgres, Redis, nginx).

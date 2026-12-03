@@ -1,6 +1,6 @@
 # xeplr-monitor
 
-See a server and control its services from a web page. **Home** shows the machine itself: memory in GB (total, used, cache & buffers, free, available, swap, and a bar of how it divides up), CPU (in use, cores, load), every disk (used and free, a bar each), uptime, OS and kernel, and what needs a look. **Monitor** shows each service: whether each one is running and how it is doing (memory against its limit, CPU, threads, every process of it, restarts, why it last stopped, what command it runs), start, stop, restart or kill it, and read its log, live or for a time range, with a search box.
+See a server and control its services from a web page. **Home** shows the machine itself: memory in GB (total, used, cache & buffers, free, available, swap, and a bar of how it divides up), CPU (in use, cores, load), every disk (used and free, a bar each), uptime, OS and kernel, and what needs a look. **Monitor** shows each service: whether each one is running and how it is doing (memory against its limit, CPU, threads, every process of it, restarts, why it last stopped, what command it runs), start, stop, restart or kill it, and read its log, live or for a time range, with a search box. **Over time**, for 30 days: each service's memory (with spikes between readings), CPU, requests, response times and its log's warnings and errors, the server's memory and CPU, and the busiest addresses (the Requests tab).
 
 It is a xeplr app, made with [`@xeplr/cli`](https://www.npmjs.com/package/@xeplr/cli): sign-in, users, roles and the permission catalog are [`@xeplr/auth`](https://www.npmjs.com/package/@xeplr/auth) with its own database; the monitor's own tables are in a second database through [`@xeplr/db`](https://www.npmjs.com/package/@xeplr/db); the page is [`@xeplr/ui-monitor`](https://www.npmjs.com/package/@xeplr/ui-monitor) inside a [`@xeplr/ui-account`](https://www.npmjs.com/package/@xeplr/ui-account) shell.
 
@@ -63,6 +63,34 @@ Read without sudo, every time the list is asked for (the page asks every 5 secon
 | **Every process**: pid, parent, command, memory, swap, CPU %, threads, state, running since | the unit's cgroup, then `/proc/<pid>/stat`, `status`, `cmdline` (at most 200, main first) |
 
 The page turns these into a **needs a look** list: memory at 90% of its limit or past `MemoryHigh`, restarts, swap in use, threads near their cap, CPU at 90%+, processes stuck on disk or network (`D`) or zombies (`Z`).
+
+## Over time: the history
+
+Every minute the monitor records a reading of each watched service and of the server, and counts what each service's log said since the last minute. Kept 30 days. `api/lib/stats.js`, tables in `api/migrations/0004_monitor_stats.sql`:
+
+| Table | One row per | What |
+|---|---|---|
+| `monitor_samples` | service, minute | state, memory, **its peak (`MemoryPeak`) and `spikeBytes` when the peak rose that minute** (a spike between two readings), limit, swap, CPU % over the minute, threads, restarts |
+| `monitor_server_samples` | minute | memory total, used, available, cache & buffers, swap used, CPU %, load |
+| `monitor_log_counts` | service, minute | log lines, warnings (priority 4), errors (0–3) |
+| `monitor_hits` | service, minute, method, address, status | requests, total and slowest time |
+| `monitor_log_reads` | service | where its last read of the journal stopped (the cursor) |
+
+**Who records it: two system jobs of `@xeplr/jobs`** (`api/lib/jobs.js`, `keepSchedule`), no timer of the app's own. They show on the Jobs page, where they can be run or paused, never edited or deleted:
+- **Monitor: record a reading** (`monitor-sample`, every minute): `systemctl show` for each service (CPU over the minute is worked out from this job's own last reading, not from the page's 5-second look), `/proc/meminfo` and `/proc/stat` for the server, and each service's journal from its cursor (`journalctl --after-cursor`, streamed, at most the last hour after a gap). One service failing does not stop the others; the run's output names it.
+- **Monitor: remove old readings** (`monitor-prune`, daily at 03:30): rows older than 30 days, and the record job's own runs older than a day (1,440 runs a day would fill the Jobs page).
+
+**Requests come from each service's own log**: the line `@xeplr/logs` writes for every answered request, `← GET /reports/8fe1a7…/rows 400 73ms` — every xeplr app writes it. The address keeps its path without the query string (a token in one is never stored), and ids become `:id` (hex of 16+, UUIDs, long mixed tokens) or `:n` (numbers), so one address is one row. A service's first 1,000 addresses in a read are kept apart; more count as `(other)`.
+
+Read back, by `monitor:view` (`migrations-auth/0010`):
+
+| Route | Answers |
+|---|---|
+| `GET /api/monitor/services/:unit/history?from=&to=` | per step: memory (highest, average), spike, limit, swap, CPU (highest, average), threads, restarts, readings not running; log lines, warnings, errors; requests, failed (5xx), refused (4xx), average and slowest time |
+| `GET /api/monitor/history?from=&to=` | the server per step: memory total, used (highest, average), least available, cache, swap, CPU, load |
+| `GET /api/monitor/traffic?unit=&from=&to=&limit=` | requests by address over the range, busiest first (at most 1,000) |
+
+The step fits the range — a minute up to 2 hours, 5 minutes up to a day, 30 minutes up to a week, 2 hours beyond — and each keeps its highest value, so a spike is never averaged away. At most 30 days at a time (the default is the last hour). **Every read is stoppable**: it runs on one held connection (`@xeplr/base-apis` `stoppable`), so closing the page cancels it in Postgres (`pg_cancel_backend`), and Postgres ends it after 30 seconds regardless.
 
 ## Database backups
 
@@ -150,6 +178,8 @@ cd api && npm test
 
 - `test/apiRoleMappings.test.cjs` — the auth catalog built from `migrations-auth`: every route `routes/monitor.js` checks has its `apis` row, every row a group, every group a role besides Super Admin, and the Monitor menu row is the key the side rail uses.
 - `test/systemd.test.cjs` — `lib/systemd` against a real systemd: a small unit written into `/run/systemd/system`, then read (what runs it, memory against its limit, CPU %, its processes), followed, searched, restarted, killed, stopped and started; and `deploy/control.sh` through sudo — refusing a name that is not plain, an option, another action, a second name — then starting, restarting, killing and stopping a service; and `test/host.test.cjs` — the Home page's numbers: memory the way `free` counts it, CPU use from two readings, and on Linux the same figures as `free -b` and `df` on that machine. Needs Linux with systemd and passwordless sudo — GitHub's ubuntu runners have both, so CI runs it; elsewhere it is skipped and says why.
+
+- `test/stats.test.cjs` — the history: request lines (ids out, query strings dropped), counts per minute, CPU over the minute and spikes, journal lines; on a real Postgres, a read written with its cursor and the next started from it, the three routes (steps, the spike kept, permission, 30-day limit), pruning, and **leaving the page stops the query in Postgres** (gone from `pg_stat_activity`); on Linux with systemd, a real service's log read from journald, counted, and never counted twice.
 
 **systemd 255** (Ubuntu 24.04) kills a service and then reports it could not signal its "auxiliary processes", even when it has none. A kill is treated as done when the service really went down.
 
