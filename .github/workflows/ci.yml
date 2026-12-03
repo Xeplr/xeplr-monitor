@@ -41,7 +41,7 @@ jobs:
       - name: The installer starts, and the package is ready to run
         run: |
           node deploy/deploy.js --help
-          npm pack --dry-run --json | node -e 'const f=JSON.parse(require("fs").readFileSync(0))[0].files.map(x=>x.path); for (const p of ["ui/dist/index.html","api/bin/www","deploy/install.sh","deploy/bin-of.cjs"]) if (!f.includes(p)) { console.error("missing from the package: "+p); process.exit(1) }; const bad=f.filter(p=>/(^|\/)(test|node_modules)\/|\.env$/.test(p)); if (bad.length) { console.error("must not ship: "+bad.join(", ")); process.exit(1) }'
+          npm pack --dry-run --json --ignore-scripts | node -e 'const f=JSON.parse(require("fs").readFileSync(0))[0].files.map(x=>x.path); for (const p of ["ui/dist/index.html","api/bin/www","deploy/install.sh","deploy/bin-of.cjs"]) if (!f.includes(p)) { console.error("missing from the package: "+p); process.exit(1) }; const bad=f.filter(p=>/(^|\/)(test|node_modules)\/|\.env$/.test(p)); if (bad.length) { console.error("must not ship: "+bad.join(", ")); process.exit(1) }'
 
       - name: Upload coverage to Codecov
         if: hashFiles('coverage.info') != ''
