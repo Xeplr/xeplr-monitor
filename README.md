@@ -1,6 +1,6 @@
 # xeplr-monitor
 
-See a server and control its services from a web page. **Home** shows the machine itself: memory in GB (total, used, cache & buffers, free, available, swap, and a bar of how it divides up), CPU (in use, cores, load), every disk (used and free, a bar each), uptime, OS and kernel, and what needs a look. **Monitor** shows each service: whether each one is running and how it is doing (memory against its limit, CPU, threads, every process of it, restarts, why it last stopped, what command it runs), start, stop, restart or kill it, and read its log, live or for a time range, with a search box.
+See a server and control its services from a web page. **Home** shows the machine itself: memory in GB (total, used, cache & buffers, free, available, swap, and a bar of how it divides up), CPU (in use, cores, load), every disk (used and free, a bar each), uptime, OS and kernel, and what needs a look. **Monitor** shows each service: whether each one is running and how it is doing (memory against its limit, CPU, threads, every process of it, restarts, why it last stopped, what command it runs), start, stop, restart or kill it, and read its log, live or for a time range, with a search box. **Over time**, for 30 days: each service's memory (with spikes between readings), CPU, requests, response times and its log's warnings and errors, the server's memory and CPU, and the busiest addresses (the Requests tab).
 
 It is a xeplr app, made with [`@xeplr/cli`](https://www.npmjs.com/package/@xeplr/cli): sign-in, users, roles and the permission catalog are [`@xeplr/auth`](https://www.npmjs.com/package/@xeplr/auth) with its own database; the monitor's own tables are in a second database through [`@xeplr/db`](https://www.npmjs.com/package/@xeplr/db); the page is [`@xeplr/ui-monitor`](https://www.npmjs.com/package/@xeplr/ui-monitor) inside a [`@xeplr/ui-account`](https://www.npmjs.com/package/@xeplr/ui-account) shell.
 
@@ -64,6 +64,34 @@ Read without sudo, every time the list is asked for (the page asks every 5 secon
 
 The page turns these into a **needs a look** list: memory at 90% of its limit or past `MemoryHigh`, restarts, swap in use, threads near their cap, CPU at 90%+, processes stuck on disk or network (`D`) or zombies (`Z`).
 
+## Over time: the history
+
+Every minute the monitor records a reading of each watched service and of the server, and counts what each service's log said since the last minute. Kept 30 days. `api/lib/stats.js`, tables in `api/migrations/0004_monitor_stats.sql`:
+
+| Table | One row per | What |
+|---|---|---|
+| `monitor_samples` | service, minute | state, memory, **its peak (`MemoryPeak`) and `spikeBytes` when the peak rose that minute** (a spike between two readings), limit, swap, CPU % over the minute, threads, restarts |
+| `monitor_server_samples` | minute | memory total, used, available, cache & buffers, swap used, CPU %, load |
+| `monitor_log_counts` | service, minute | log lines, warnings (priority 4), errors (0–3) |
+| `monitor_hits` | service, minute, method, address, status | requests, total and slowest time |
+| `monitor_log_reads` | service | where its last read of the journal stopped (the cursor) |
+
+**Who records it: two system jobs of `@xeplr/jobs`** (`api/lib/jobs.js`, `keepSchedule`), no timer of the app's own. They show on the Jobs page, where they can be run or paused, never edited or deleted:
+- **Monitor: record a reading** (`monitor-sample`, every minute): `systemctl show` for each service (CPU over the minute is worked out from this job's own last reading, not from the page's 5-second look), `/proc/meminfo` and `/proc/stat` for the server, and each service's journal from its cursor (`journalctl --after-cursor`, streamed, at most the last hour after a gap). One service failing does not stop the others; the run's output names it.
+- **Monitor: remove old readings** (`monitor-prune`, daily at 03:30): rows older than 30 days, and the record job's own runs older than a day (1,440 runs a day would fill the Jobs page).
+
+**Requests come from each service's own log**: the line `@xeplr/logs` writes for every answered request, `← GET /reports/8fe1a7…/rows 400 73ms` — every xeplr app writes it. The address keeps its path without the query string (a token in one is never stored), and ids become `:id` (hex of 16+, UUIDs, long mixed tokens) or `:n` (numbers), so one address is one row. A service's first 1,000 addresses in a read are kept apart; more count as `(other)`.
+
+Read back, by `monitor:view` (`migrations-auth/0010`):
+
+| Route | Answers |
+|---|---|
+| `GET /api/monitor/services/:unit/history?from=&to=` | per step: memory (highest, average), spike, limit, swap, CPU (highest, average), threads, restarts, readings not running; log lines, warnings, errors; requests, failed (5xx), refused (4xx), average and slowest time |
+| `GET /api/monitor/history?from=&to=` | the server per step: memory total, used (highest, average), least available, cache, swap, CPU, load |
+| `GET /api/monitor/traffic?unit=&from=&to=&limit=` | requests by address over the range, busiest first (at most 1,000) |
+
+The step fits the range — a minute up to 2 hours, 5 minutes up to a day, 30 minutes up to a week, 2 hours beyond — and each keeps its highest value, so a spike is never averaged away. At most 30 days at a time (the default is the last hour). **Every read is stoppable**: it runs on one held connection (`@xeplr/base-apis` `stoppable`), so closing the page cancels it in Postgres (`pg_cancel_backend`), and Postgres ends it after 30 seconds regardless.
+
 ## Database backups
 
 Backups are [`@xeplr/backups`](https://github.com/Xeplr/xeplr-backups) — the same package any xeplr app can mount — run by this app's `@xeplr/jobs` (`api/lib/jobs.js`). A **job** (`@xeplr/jobs`, the **Jobs** page from `@xeplr/ui-jobs`) backs up one app's databases together: pick a database server, tick its databases, pick an S3 bucket, set the schedule (a cron expression, e.g. `0 2 * * *`), save. Each database is backed up in turn; one failing does not stop the others, and the run fails naming each that did. Run now, the run history and retries are the Jobs page's. For each database, a run (`backup-database`):
@@ -84,12 +112,13 @@ The deploy installs `pg_dump` and `mysqldump` (`postgresql-client`, `default-mys
 
 ## Install on a server
 
-Run on the server itself, signed in to it as usual. There is no remote deploy: the installer installs the machine it runs on, from the copy it runs from, and fetches nothing else.
+Run on the server itself, signed in to it as usual. It is on npm as [`@xeplr/monitor`](https://www.npmjs.com/package/@xeplr/monitor), so the server needs to reach npm and nothing else:
 
 ```bash
-git clone https://github.com/Xeplr/xeplr-monitor && cd xeplr-monitor
-npm install && node deploy/deploy.js
+npx -y @xeplr/monitor
 ```
+
+There is no remote deploy: the installer installs the machine it runs on, from the copy npx fetched, and fetches nothing else. From a checkout of this repository, `npm install && node deploy/deploy.js` does the same with that checkout.
 
 What the server needs first: Linux with systemd and D-Bus, Node.js 20+ and npm, Postgres and Redis (on it or reachable from it), and nginx + certbot for a web address. The installer runs `deploy/install.sh` as root: run it as root, or `sudo` asks its password once — before any question, so the install never stops for it.
 
@@ -103,7 +132,7 @@ It asks for what it needs as it goes and stores nothing but the app's own settin
 Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` as root with the answers on its input: no value is a file or a command-line argument. The install:
 
 1. makes the `xeplr-monitor` user (in `systemd-journal`) and `/var/lib/xeplr-monitor/logs`;
-2. puts the release in `/opt/xeplr-monitor/releases/<time>`: a copy of the folder the installer runs from (without `node_modules` and `.git`), `npm ci` in `api/` and `ui/`, and the page built;
+2. puts the release in `/opt/xeplr-monitor/releases/<time>`: a copy of the package the installer runs from (without `node_modules` and `.git`), `npm ci` in `api/` and `ui/`, and the page built;
 3. writes `/opt/xeplr-monitor/shared/production.env` (`deploy/settings.cjs`, through the app's own `api/setup.schema.js` and `@xeplr/setup` `prepare()`; owned by the `xeplr-monitor` user, 600, because App settings rewrites it): **`ENCRYPTION_KEY` and `AUTH_JWT_SECRET` are made on the server the first time and kept on every later install**, so nobody is signed out; the database login is encrypted with `@xeplr/utils` and its plain password cleared; an empty Super Admin password on a first install is generated into `shared/FIRST_LOGIN` (never printed). **A missing answer does not fail the install**: with no database login (or no web address for the email links) the API comes up on its **setup page** — `https://<domain>/setup`, or `http://127.0.0.1:19402/setup` on the server, behind the one-time code in `shared/SETUP_CODE` — asks for the rest, and restarts into the app; sign-in waits meanwhile;
 4. creates the two databases if missing and runs the sign-in migrations (users, roles, the monitor's permissions) — after the setup page, the API and the sign-in service make theirs when they start;
 5. installs the control command and writes `/etc/sudoers.d/xeplr-monitor` naming that command alone (checked with `visudo` first), then checks the monitor's user can ask systemd (D-Bus);
@@ -114,10 +143,10 @@ Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` as 
 ### Updating to a new version
 
 ```bash
-cd xeplr-monitor && git pull && npm install && node deploy/deploy.js --update
+npx -y @xeplr/monitor@latest --update
 ```
 
-The version is the copy you pulled (`git checkout v1.2.0` for a tag). Everything else is read from the settings the first install wrote, which are kept as they are, and **nginx and its certificate are left alone**. It installs the new release, runs any new migrations, and restarts the two services, checking both answer. It asks nothing and does not stop to confirm. Before a first install it refuses and says so. To change an answer (a password, the address), run the full install again, or use **App settings** (Super Admin).
+The version is the one npx fetched: `@latest`, or `@xeplr/monitor@1.2.0` for a particular one (`@latest` matters: without it npx may run a copy it already has). Everything else is read from the settings the first install wrote, which are kept as they are, and **nginx and its certificate are left alone**. It installs the new release, runs any new migrations, and restarts the two services, checking both answer. It asks nothing and does not stop to confirm. Before a first install it refuses and says so. To change an answer (a password, the address), run the full install again, or use **App settings** (Super Admin).
 
 ### Every answer as an argument
 
@@ -150,6 +179,8 @@ cd api && npm test
 
 - `test/apiRoleMappings.test.cjs` — the auth catalog built from `migrations-auth`: every route `routes/monitor.js` checks has its `apis` row, every row a group, every group a role besides Super Admin, and the Monitor menu row is the key the side rail uses.
 - `test/systemd.test.cjs` — `lib/systemd` against a real systemd: a small unit written into `/run/systemd/system`, then read (what runs it, memory against its limit, CPU %, its processes), followed, searched, restarted, killed, stopped and started; and `deploy/control.sh` through sudo — refusing a name that is not plain, an option, another action, a second name — then starting, restarting, killing and stopping a service; and `test/host.test.cjs` — the Home page's numbers: memory the way `free` counts it, CPU use from two readings, and on Linux the same figures as `free -b` and `df` on that machine. Needs Linux with systemd and passwordless sudo — GitHub's ubuntu runners have both, so CI runs it; elsewhere it is skipped and says why.
+
+- `test/stats.test.cjs` — the history: request lines (ids out, query strings dropped), counts per minute, CPU over the minute and spikes, journal lines; on a real Postgres, a read written with its cursor and the next started from it, the three routes (steps, the spike kept, permission, 30-day limit), pruning, and **leaving the page stops the query in Postgres** (gone from `pg_stat_activity`); on Linux with systemd, a real service's log read from journald, counted, and never counted twice.
 
 **systemd 255** (Ubuntu 24.04) kills a service and then reports it could not signal its "auxiliary processes", even when it has none. A kill is treated as done when the service really went down.
 

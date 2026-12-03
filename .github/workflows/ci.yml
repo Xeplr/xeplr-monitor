@@ -3,8 +3,8 @@
 # systemd — GitHub's ubuntu runners have systemd and passwordless sudo), and
 # the page built, as the deploy builds it.
 #
-# This is an app, not an npm package: nothing is published from here. It is
-# installed with deploy/deploy.js, run on the server itself (README: Install on a server).
+# Published to npm as @xeplr/monitor by release.yml (on every merge to main),
+# and installed on a server with `npx @xeplr/monitor` (README: Install on a server).
 
 name: CI
 

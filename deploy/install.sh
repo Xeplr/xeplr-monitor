@@ -8,7 +8,7 @@
 #                  is read from the settings the first deploy wrote; nginx and its
 #                  certificate are left alone
 #   XM_SOURCE_DIR  the app's source, a folder on this server: the copy the
-#                  installer itself runs from (a clone, or what npx fetched)
+#                  installer itself runs from (what npx fetched, or a checkout)
 #   XM_PORT_BASE   ui slot; the sign-in service is +1, the API +2 (19400 → 19401, 19402)
 #   XM_DB_HOST, XM_DB_PORT, XM_DB_USER, XM_DB_PASSWORD
 #                  the Postgres it uses (a user that may create databases);

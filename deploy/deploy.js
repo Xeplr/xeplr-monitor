@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // INSTALL OR UPDATE XEPLR-MONITOR ON THIS SERVER — run on the server itself,
 // signed in there the usual way. There is no remote deploy: the installer
-// installs the machine it runs on, from the copy it runs from (a clone, or
-// what npx fetched), and fetches nothing a second time.
+// installs the machine it runs on, from the copy it runs from (what npx
+// fetched from npm, or a checkout), and fetches nothing a second time.
 //
-//   node deploy/deploy.js              install here, asking what it needs
-//   node deploy/deploy.js --update     a new version (this copy), nothing asked
+//   npx -y @xeplr/monitor                      install here, asking what it needs
+//   npx -y @xeplr/monitor@latest --update      a new version, nothing asked
+//   node deploy/deploy.js [--update]           the same, from a checkout
 //
 // It asks for what it needs as it goes and stores nothing but the app's own
 // settings file. Secrets are made on the server; passwords are typed (hidden)
