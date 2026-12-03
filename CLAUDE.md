@@ -21,7 +21,8 @@ and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The p
 - `api/lib/jobs.js` — `migrate()` (DB_JOBS made + jobs' migrations, backups' table in DB_API), `start()`: `jobs.init({defaultActions:false, resolveConnection: backups.resolveConnection})`, `backups.register(jobs)`, the two stats actions + `keepSchedule` system jobs (`xeplr-monitor-sample` every minute, `xeplr-monitor-prune` daily), `startScheduler({intervalMs:10000})`
 - `api/migrations/` (own tables), `api/migrations-auth/` (`apis`/`menus` rows + role grants), `api/env.required.js`
 - `ui/src/App.jsx` — routes `/home`, `/monitor`, `/connections`, `/settings/app` (`@xeplr/ui-setup` `AppSettingsPage`), ui-jobs pages; settings menu Admin + App settings; `drawerItems` by key; `ui/src/api/monitor.js` — `createMonitorApi({fetch: authFetch, stream: authEventStream, base:'/api/monitor'})`; `ui/pages.json` — web-only pages with reasons
-- `package.json` — published to npm as `@xeplr/monitor` (`files`: deploy/, api/, ui/ without tests, env files, logs, dist); `bin` `xeplr-monitor` = deploy/deploy.js, so `npx @xeplr/monitor` on a server installs it. Released by `.github/workflows/release.yml` on every merge to main (patch; minor/major by dispatch)
+- `package.json` — published to npm as `@xeplr/monitor`, READY TO RUN: the API's dependencies are the package's (`api/package.json` = dev scripts only), `files` = deploy/, api/ (no tests/env/logs), `ui/dist/` (built by `prepack` → `build:ui`; `ui/.npmignore` exists because `ui/.gitignore` drops dist), `npm-shrinkwrap.json` (copied from the lock by release.yml after the bump: the server gets the tested versions). `bin` `xeplr-monitor` = deploy/deploy.js. Released by `.github/workflows/release.yml` on every merge to main (patch; minor/major by dispatch)
+- `deploy/bin-of.cjs` — a package's command path, found from the API like Node does (`<dir>/node_modules/<pkg>` upward); install.sh runs xeplr-migrate, xeplr-auth-migrate, dotenv through it
 - `deploy/deploy.js` (the installer, run on the server itself — no remote deploy: the questions, then install.sh as root with `XM_SOURCE_DIR` = its own folder; `--update` asks nothing), `deploy/install.sh` (as root, on the server), `deploy/settings.cjs` (the deploy's answers into `production.env`, then `@xeplr/setup` `prepare()` with `api/setup.schema.js`; exit 3 = setup page needed), `deploy/control.sh` (the one sudo command)
 
 ## Flow
@@ -41,6 +42,7 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - The install → `deploy/install.sh`, `deploy/deploy.js`
 
 ## Rules and traps
+- A release is `npm install` of the package (`$PKG` = releases/<t>/node_modules/@xeplr/monitor) with links `api`, `ui` beside it; never copy or build on the server. Paths to a dependency are found at run time (`bin-of.cjs`, `setup.schema.js` `packageDir`/`authMigrations`), never `api/node_modules/...` — the packages sit beside the package. bin/auth.js sets XEPLR_AUTH_MIGRATIONS from `authMigrations()` itself (a stored path could name another release). `envFileFor` walks up to `releases/` (both layouts).
 - The services run as `xeplr-monitor`: their Node is `SERVICE_NODE` in install.sh, the first of the caller's Node, /usr/bin/node, /usr/local/bin/node that THAT user can run (nvm's in /root fails with 203/EXEC "Permission denied"). Never write the caller's `$NODE` into a unit.
 - Published to npm: a new top-level folder the install needs goes into `package.json` `files`, and nothing secret or local may match it (`npm pack --dry-run` before a release; `*.env` in api/ is excluded, `ui/.env` holds only dev ports). Install/update docs use `npx @xeplr/monitor`, never git clone (servers reach npm, not GitHub).
 - App settings (`settings:app`) is the one group mapped to Super Admin alone — `system` scope; the mapping test allows only those.
@@ -57,7 +59,7 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - Migrations run on boot (`api/bin/www`, `lib/jobs.migrate()`); nobody runs `migrate:up` by hand.
 
 ## Test
-- `npm test` (= `npm --prefix api test` → `node --test test/*.test.cjs`).
+- `npm test` at the root (= `cd api && node --test test/*.test.cjs`). One `npm install` at the root: the API's packages are the package's.
 - `api/test/apiRoleMappings.test.cjs` — catalog from `migrations-auth`: every `requireApi` name has a row, a group, a role besides Super Admin. No DB.
 - `api/test/appSettings.test.cjs` — the route in-process on a real Postgres: permission + Super Admin (CompanyAdmin refused), no secret in the answer, save → env file + `settings_audit` row + restart; `setup.verify` on a login this key cannot read. Skipped without Postgres.
 - `api/test/setup.test.cjs` — `deploy/settings.cjs` for real (exit 3, then complete, secrets kept, login decrypts); `bin/www` in setup mode, then the app on a real Postgres (skipped without one), dropping its databases.

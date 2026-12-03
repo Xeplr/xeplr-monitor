@@ -23,8 +23,10 @@ var path = require('path');
 
 var apiDir = path.resolve(process.argv[2]);
 var file = process.env.XM_ENV_FILE;
-// From the release's own packages: the same @xeplr/setup the app runs.
-var setup = require(path.join(apiDir, 'node_modules', '@xeplr', 'setup'));
+// From the release's own packages — resolved from the API, wherever npm put
+// them (beside the package in a release, the checkout's root in development):
+// the same @xeplr/setup the app runs.
+var setup = require(require.resolve('@xeplr/setup', { paths: [apiDir] }));
 var schema = require(path.join(apiDir, 'setup.schema.js')).config(apiDir, { NODE_ENV: 'production' }).schema;
 
 function need(name) {

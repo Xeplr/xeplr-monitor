@@ -7,8 +7,8 @@
 #   XM_UPDATE      1: only install this version and restart — every other value
 #                  is read from the settings the first deploy wrote; nginx and its
 #                  certificate are left alone
-#   XM_SOURCE_DIR  the app's source, a folder on this server: the copy the
-#                  installer itself runs from (what npx fetched, or a checkout)
+#   XM_PACKAGE     what npm installs as the release: @xeplr/monitor@<version>
+#                  (the version the installer itself is), or a packed .tgz
 #   XM_PORT_BASE   ui slot; the sign-in service is +1, the API +2 (19400 → 19401, 19402)
 #   XM_DB_HOST, XM_DB_PORT, XM_DB_USER, XM_DB_PASSWORD
 #                  the Postgres it uses (a user that may create databases);
@@ -92,20 +92,32 @@ done
 mkdir -p "$VAR/logs" "$VAR/data" "$SHARED" "$APP/releases"
 chown -R "$USER_NAME:$USER_NAME" "$VAR" && chmod 750 "$VAR"
 
-# ── this release: the source, its packages, the page built ───────────────
+# ── this release: the package, installed by npm, ready to run ─────────────
+# The page is built and the API's packages are pinned (npm-shrinkwrap.json)
+# when the package is published, so a release is one `npm install` — nothing
+# copied, nothing built here. Two links keep the paths the services and the
+# nginx site use (current/api, current/ui/dist) what they were before 1.1.
 REL=$APP/releases/$(date -u +%Y%m%d%H%M%S)
 mkdir -p "$REL"
-# The copy the installer runs from; nothing is fetched.
-[ -n "${XM_SOURCE_DIR:-}" ] && [ -d "$XM_SOURCE_DIR" ] || stop "no source folder to install from (run deploy/deploy.js)"
-tar -C "$XM_SOURCE_DIR" --exclude=node_modules --exclude=.git -cf - . | tar -xf - -C "$REL" \
-  || stop "could not copy the source from $XM_SOURCE_DIR"
-say "Source: $XM_SOURCE_DIR"
-[ -f "$REL/api/bin/www" ] && [ -f "$REL/ui/package.json" ] || stop "that source is not xeplr-monitor (no api/bin/www or ui/)"
-say "Installing packages (api, ui)"
-(cd "$REL/api" && npm ci --no-fund --no-audit --no-update-notifier --loglevel=error >/dev/null)
-(cd "$REL/ui" && npm ci --no-fund --no-audit --no-update-notifier --loglevel=error >/dev/null && npx vite build --logLevel error >/dev/null)
-[ -f "$REL/ui/dist/index.html" ] || stop "the page did not build"
+[ -n "${XM_PACKAGE:-}" ] || stop "no package to install (run it with npx @xeplr/monitor)"
+say "Installing $XM_PACKAGE"
+printf '{ "private": true, "description": "One release of xeplr-monitor (deploy/install.sh)" }\n' > "$REL/package.json"
+(cd "$REL" && npm install --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error "$XM_PACKAGE" >/dev/null) \
+  || stop "npm could not install $XM_PACKAGE (can this server reach registry.npmjs.org?)"
+PKG=$REL/node_modules/@xeplr/monitor
+[ -f "$PKG/api/bin/www" ] && [ -f "$PKG/ui/dist/index.html" ] || stop "$XM_PACKAGE is not a ready-to-run xeplr-monitor (no api/bin/www or ui/dist)"
+ln -s node_modules/@xeplr/monitor/api "$REL/api"
+ln -s node_modules/@xeplr/monitor/ui "$REL/ui"
+say "Installed xeplr-monitor $("$NODE" -p "require('$PKG/package.json').version")"
 chown -R "$USER_NAME:$USER_NAME" "$REL"
+
+# What the steps below run, found in this release now — before the settings
+# are touched, so a release missing one stops with nothing changed.
+bin_of() { "$NODE" "$PKG/deploy/bin-of.cjs" "$PKG/api" "$1" "$2" || stop "cannot find the command $2 of $1 in this release"; }
+DOTENV_BIN=$(bin_of dotenv-cli dotenv)
+MIGRATE_BIN=$(bin_of @xeplr/db xeplr-migrate)
+AUTH_MIGRATE_BIN=$(bin_of @xeplr/auth xeplr-auth-migrate)
+AUTH_MIGRATIONS=$("$NODE" -p "require('$PKG/api/setup.schema.js').authMigrations().join(',')") || stop "this release's permission files cannot be found"
 
 # ── settings: written once, kept after; secrets made here, never asked ───
 # Through the app's own schema (api/setup.schema.js, @xeplr/setup): what is
@@ -118,7 +130,7 @@ env XM_ENV_FILE="$ENV_FILE" XM_AUTH_PORT="$AUTH_PORT" XM_API_PORT="$API_PORT" XM
   XM_DB_HOST="$XM_DB_HOST" XM_DB_PORT="$XM_DB_PORT" XM_DB_USER="$XM_DB_USER" XM_DB_PASSWORD="$XM_DB_PASSWORD" \
   XM_REDIS_HOST="$XM_REDIS_HOST" XM_REDIS_PORT="$XM_REDIS_PORT" XM_REDIS_PASSWORD="$XM_REDIS_PASSWORD" \
   XM_ADMIN_EMAIL="$XM_ADMIN_EMAIL" XM_ADMIN_PASSWORD="$XM_ADMIN_PASSWORD" \
-  "$NODE" "$REL/deploy/settings.cjs" "$REL/api" || { [ $? -eq 3 ] && SETUP_NEEDED=1; } || stop "the settings could not be written"
+  "$NODE" "$PKG/deploy/settings.cjs" "$PKG/api" || { [ $? -eq 3 ] && SETUP_NEEDED=1; } || stop "the settings could not be written"
 # THE APP OWNS ITS SETTINGS: the setup page and App settings (Super Admin)
 # rewrite this file — atomically, a temp file beside it renamed over it — so
 # the service user owns the file and its folder. Nobody else reads either.
@@ -126,16 +138,19 @@ chown "$USER_NAME:$USER_NAME" "$SHARED" "$ENV_FILE" && chmod 700 "$SHARED" && ch
 [ ! -f "$SHARED/FIRST_LOGIN" ] || chown "$USER_NAME:$USER_NAME" "$SHARED/FIRST_LOGIN"
 
 # ── the databases, the sign-in tables and the permissions ────────────────
-run_api() { (cd "$REL/api" && sudo -u "$USER_NAME" env NODE_ENV=production node_modules/.bin/dotenv -e "$ENV_FILE" -- "$@"); }
+# A command of this release, run as the service user with the settings
+# loaded (dotenv never overrides what is already set: XEPLR_AUTH_MIGRATIONS
+# below is this release's, whatever the env file says).
+run_api() { (cd "$PKG/api" && sudo -u "$USER_NAME" env NODE_ENV=production XEPLR_AUTH_MIGRATIONS="$AUTH_MIGRATIONS" "$SERVICE_NODE" "$DOTENV_BIN" -e "$ENV_FILE" -- "$SERVICE_NODE" "$@"); }
 if [ "$SETUP_NEEDED" = 1 ]; then
   say "Databases: after the setup page (the API and the sign-in service make theirs when they start)"
 else
 say "Databases: creating any that are missing, then the sign-in migrations"
-run_api node_modules/.bin/xeplr-migrate create-db --connectionName auth --connection-env AUTH_DB_CONNECTION_INFO_ENCRYPTED --db-env AUTH_DB_NAME >/dev/null \
+run_api "$MIGRATE_BIN" create-db --connectionName auth --connection-env AUTH_DB_CONNECTION_INFO_ENCRYPTED --db-env AUTH_DB_NAME >/dev/null \
   || stop "could not reach or create the sign-in database (is Postgres running, and may that user create databases?)"
-run_api node_modules/.bin/xeplr-migrate create-db --connectionName api --connection-env XEPLR_MONITOR_CONNECTION --db-env DB_API >/dev/null \
+run_api "$MIGRATE_BIN" create-db --connectionName api --connection-env XEPLR_MONITOR_CONNECTION --db-env DB_API >/dev/null \
   || stop "could not create the app's database"
-run_api node_modules/.bin/xeplr-auth-migrate up --connection-env AUTH_DB_CONNECTION_INFO_ENCRYPTED >/dev/null \
+run_api "$AUTH_MIGRATE_BIN" up --connection-env AUTH_DB_CONNECTION_INFO_ENCRYPTED >/dev/null \
   || stop "the sign-in migrations failed"
 fi
 
@@ -144,7 +159,7 @@ fi
 # alone — no wildcard, which newer sudo (sudo-rs) refuses anyway.
 CONTROL=/usr/local/libexec/xeplr-monitor-control
 mkdir -p /usr/local/libexec
-sed -e "s|__SYSTEMCTL__|$SYSTEMCTL|" "$REL/deploy/control.sh" > "$CONTROL.new"
+sed -e "s|__SYSTEMCTL__|$SYSTEMCTL|" "$PKG/deploy/control.sh" > "$CONTROL.new"
 chown root:root "$CONTROL.new" && chmod 755 "$CONTROL.new" && mv -f "$CONTROL.new" "$CONTROL"
 SUDOERS_TMP=$(mktemp)
 {

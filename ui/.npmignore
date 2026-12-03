@@ -1,0 +1,4 @@
+# What npm leaves out of ui/ when publishing. Its own file, because
+# ui/.gitignore leaves out dist/, which is exactly what is published (the page,
+# built by prepack). Only ui/dist/ is listed in package.json "files".
+node_modules/

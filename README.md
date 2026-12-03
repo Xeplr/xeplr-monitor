@@ -118,7 +118,7 @@ Run on the server itself, signed in to it as usual. It is on npm as [`@xeplr/mon
 npx -y @xeplr/monitor
 ```
 
-There is no remote deploy: the installer installs the machine it runs on, from the copy npx fetched, and fetches nothing else. From a checkout of this repository, `npm install && node deploy/deploy.js` does the same with that checkout.
+There is no remote deploy: the installer installs the machine it runs on. **The package is published ready to run**: the page is built when it is published, and the API's packages are pinned to the exact versions its tests ran on (`npm-shrinkwrap.json`), so a release on the server is one `npm install @xeplr/monitor@<this version>` — nothing copied, nothing built, no build tools on the server; an update takes seconds. From a checkout of this repository, `npm install && node deploy/deploy.js` packs that checkout and installs the pack (`--package <version or .tgz>` installs another, to test a build).
 
 What the server needs first: Linux with systemd and D-Bus, Node.js 20+ and npm **installed system-wide** (`/usr/bin` or `/usr/local/bin`, e.g. NodeSource's package — the services run as their own `xeplr-monitor` user, which cannot run a Node from someone's home folder such as nvm's; the installer uses the system one and stops before changing anything when there is none), Postgres and Redis (on it or reachable from it), and nginx + certbot for a web address. The installer runs `deploy/install.sh` as root: run it as root, or `sudo` asks its password once — before any question, so the install never stops for it.
 
@@ -132,7 +132,7 @@ It asks for what it needs as it goes and stores nothing but the app's own settin
 Then it shows what it will do, asks to confirm, and runs `deploy/install.sh` as root with the answers on its input: no value is a file or a command-line argument. The install:
 
 1. makes the `xeplr-monitor` user (in `systemd-journal`) and `/var/lib/xeplr-monitor/logs`;
-2. puts the release in `/opt/xeplr-monitor/releases/<time>`: a copy of the package the installer runs from (without `node_modules` and `.git`), `npm ci` in `api/` and `ui/`, and the page built;
+2. puts the release in `/opt/xeplr-monitor/releases/<time>`: `npm install --omit=dev @xeplr/monitor@<version>` there (the package in `node_modules/@xeplr/monitor`, its pinned packages beside it), and two links, `api` and `ui`, into it — so the services (`current/api`) and the nginx site (`current/ui/dist`) keep the paths they had before 1.1. Each command the next steps run (`xeplr-migrate`, `xeplr-auth-migrate`, `dotenv`) is found in the release first, before the settings are touched;
 3. writes `/opt/xeplr-monitor/shared/production.env` (`deploy/settings.cjs`, through the app's own `api/setup.schema.js` and `@xeplr/setup` `prepare()`; owned by the `xeplr-monitor` user, 600, because App settings rewrites it): **`ENCRYPTION_KEY` and `AUTH_JWT_SECRET` are made on the server the first time and kept on every later install**, so nobody is signed out; the database login is encrypted with `@xeplr/utils` and its plain password cleared; an empty Super Admin password on a first install is generated into `shared/FIRST_LOGIN` (never printed). **A missing answer does not fail the install**: with no database login (or no web address for the email links) the API comes up on its **setup page** — `https://<domain>/setup`, or `http://127.0.0.1:19402/setup` on the server, behind the one-time code in `shared/SETUP_CODE` — asks for the rest, and restarts into the app; sign-in waits meanwhile;
 4. creates the two databases if missing and runs the sign-in migrations (users, roles, the monitor's permissions) — after the setup page, the API and the sign-in service make theirs when they start;
 5. installs the control command and writes `/etc/sudoers.d/xeplr-monitor` naming that command alone (checked with `visudo` first), then checks the monitor's user can ask systemd (D-Bus);
@@ -158,12 +158,15 @@ Keep the ports closed in the firewall (our security group allows only 22, 80 and
 
 Needs **PostgreSQL** and **Redis** running. The controls work only on Linux with systemd; on a Mac the page runs and says so.
 
+The API's packages are the package's: one `npm install` at the root (`api/package.json` holds only its development scripts; Node finds the packages in the root's `node_modules`).
+
 ```bash
+npm install
 cd api && cp production.env.example development.env
 # in development.env: NODE_ENV=development, LOG_DIR=./logs,
 #   ENCRYPTION_KEY and AUTH_JWT_SECRET (each: openssl rand -hex 32),
 #   AUTH_SUPER_ADMIN_EMAIL / _PASSWORD, the AUTH_*_URL addresses on http://localhost:19400
-npm install && npm run db:encrypt && npm run setup
+npm run db:encrypt && npm run setup
 npm run start-auth     # sign-in      http://localhost:19401
 npm run start-api      # the API      http://localhost:19402
 cd ../ui && npm install && npm run dev     # the app   http://localhost:19400
@@ -174,7 +177,7 @@ Open http://localhost:19400 and sign in as the Super Admin.
 ## Tests
 
 ```bash
-cd api && npm test
+npm test          # at the root: the API's tests (api/test)
 ```
 
 - `test/apiRoleMappings.test.cjs` — the auth catalog built from `migrations-auth`: every route `routes/monitor.js` checks has its `apis` row, every row a group, every group a role besides Super Admin, and the Monitor menu row is the key the side rail uses.

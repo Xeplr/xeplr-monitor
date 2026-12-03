@@ -50,7 +50,10 @@ test('deploy/settings.cjs: setup page for what is missing, then a complete file;
   assert.equal(v2.AUTH_DB_CONNECTION_INFO_ENCRYPTED, v2.XEPLR_MONITOR_CONNECTION);
   assert.equal(v2.AUTH_RESET_URL, 'https://mon.local/auth/reset-password');
   assert.equal(v2.REDIS_PREFIX, 'xeplr-monitor:');
-  assert.equal(v2.XEPLR_AUTH_MIGRATIONS, './migrations-auth,./node_modules/@xeplr/jobs/migrations-auth,./node_modules/@xeplr/backups/migrations-auth');
+  // The permission files: this app's, then jobs' and backups', where npm put them — absolute, each there.
+  var dirs = v2.XEPLR_AUTH_MIGRATIONS.split(',');
+  assert.deepEqual(dirs.map(function(d) { return path.basename(path.dirname(d)) + '/' + path.basename(d); }), ['api/migrations-auth', 'jobs/migrations-auth', 'backups/migrations-auth']);
+  dirs.forEach(function(d) { assert.ok(path.isAbsolute(d) && fs.existsSync(d), d); });
 
   // --update: nothing given → the login and every secret stay.
   var third = settings(file, { XM_ADMIN_EMAIL: 'root@monitor.local' });

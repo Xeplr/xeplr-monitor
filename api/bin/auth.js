@@ -22,6 +22,10 @@ if (!waiting && process.env.NODE_ENV === 'production') {
   setup.restartOnChange({ envFile: setupConfig.envFile, schema: setupConfig.schema, appName: 'auth' });
 }
 
+// The permission files of THIS release, worked out where npm put the
+// packages — never a stored path, which could name another release.
+process.env.XEPLR_AUTH_MIGRATIONS = require('../setup.schema.js').authMigrations().join(',');
+
 async function start() {
   // The sign-in database, made when missing — after the setup page nobody is
   // there to run `npm run setup`. Then @xeplr/auth migrates it itself.

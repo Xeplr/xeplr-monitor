@@ -90,7 +90,7 @@ function about(encrypt, decrypt) {
     AUTH_TENANT_HEADER: { kind: 'derived', from: [], derive: function() { return 'none'; }, label: 'Company header for roles', locked: 'Part of how this app was generated.' },
     AUTH_REGISTER_ROLES: { kind: 'derived', from: [], derive: function() { return 'Viewer'; }, label: 'Role of a new sign-up' },
     XEPLR_AUTH_MIGRATIONS: { kind: 'derived', from: [],
-      derive: function() { return './migrations-auth,./node_modules/@xeplr/jobs/migrations-auth,./node_modules/@xeplr/backups/migrations-auth'; },
+      derive: function() { return authMigrations().join(','); },
       label: 'Sign-in permission files', locked: 'The permission files this app ships, in order.' },
 
     XEPLR_DATA_DIR: { where: 'path', label: 'Data folder', help: 'Absolute path, e.g. /var/lib/xeplr-monitor/data — where a backup is written before it goes to S3.' },
@@ -141,13 +141,48 @@ function schemaFor(env, required, encrypt, decrypt) {
  * release, read by the systemd units (EnvironmentFile) — and the setup code
  * and FIRST_LOGIN sit beside it. Otherwise <api>/<NODE_ENV>.env.
  */
+/**
+ * The env file: in an install, <root>/shared/<NODE_ENV>.env, found by walking
+ * up from the API to the `releases` folder — the API sits at
+ * <root>/releases/<release>/node_modules/@xeplr/monitor/api (installed from
+ * npm), or <root>/releases/<release>/api (installs before 1.1). Elsewhere
+ * (a checkout) <api>/<NODE_ENV>.env.
+ */
 function envFileFor(apiDir, env) {
   var name = (env.NODE_ENV || 'development') + '.env';
-  // <root>/releases/<release>/api → <root>/shared
-  var releases = path.dirname(path.dirname(path.resolve(apiDir)));
-  var shared = path.join(path.dirname(releases), 'shared', name);
-  if (path.basename(releases) === 'releases' && fs.existsSync(shared)) return shared;
+  var dir = path.resolve(apiDir);
+  for (var i = 0; i < 6; i++) {
+    var up = path.dirname(dir);
+    if (up === dir) break;
+    if (path.basename(up) === 'releases') {
+      var shared = path.join(path.dirname(up), 'shared', name);
+      if (fs.existsSync(shared)) return shared;
+      break;
+    }
+    dir = up;
+  }
   return path.join(apiDir, name);
+}
+
+/** The folder of an installed package, found from this API the way Node finds one: <dir>/node_modules/<name>, upward. */
+function packageDir(name) {
+  for (var dir = __dirname; ; dir = path.dirname(dir)) {
+    var found = path.join(dir, 'node_modules', name);
+    if (fs.existsSync(path.join(found, 'package.json'))) return found;
+    if (path.dirname(dir) === dir) throw new Error('setup: cannot find the folder of ' + name);
+  }
+}
+
+/**
+ * The permission files this app ships, in order: its own, then @xeplr/jobs'
+ * and @xeplr/backups' — absolute, from where npm actually installed them (in
+ * a release they are beside this package, not under api/). The sign-in
+ * service sets XEPLR_AUTH_MIGRATIONS from this when it starts (bin/auth.js),
+ * so it always names the release that is running, whatever the env file
+ * says; the installer passes it to its migrate step the same way.
+ */
+function authMigrations() {
+  return [path.join(__dirname, 'migrations-auth'), path.join(packageDir('@xeplr/jobs'), 'migrations-auth'), path.join(packageDir('@xeplr/backups'), 'migrations-auth')];
 }
 
 function config(apiDir, env, opts) {
@@ -163,4 +198,4 @@ function config(apiDir, env, opts) {
   };
 }
 
-module.exports = { config: config, schemaFor: schemaFor, envFileFor: envFileFor, CONNECTIONS: CONNECTIONS };
+module.exports = { config: config, schemaFor: schemaFor, envFileFor: envFileFor, authMigrations: authMigrations, CONNECTIONS: CONNECTIONS };
