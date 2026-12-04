@@ -52,7 +52,7 @@ test('deploy/settings.cjs: setup page for what is missing, then a complete file;
   assert.equal(v2.REDIS_PREFIX, 'xeplr-monitor:');
   // The permission files: this app's, then jobs' and backups', where npm put them — absolute, each there.
   var dirs = v2.XEPLR_AUTH_MIGRATIONS.split(',');
-  assert.deepEqual(dirs.map(function(d) { return path.basename(path.dirname(d)) + '/' + path.basename(d); }), ['api/migrations-auth', 'jobs/migrations-auth', 'backups/migrations-auth']);
+  assert.deepEqual(dirs.map(function(d) { return path.basename(path.dirname(d)) + '/' + path.basename(d); }), ['jobs/migrations-auth', 'backups/migrations-auth', 'api/migrations-auth']);
   dirs.forEach(function(d) { assert.ok(path.isAbsolute(d) && fs.existsSync(d), d); });
 
   // --update: nothing given → the login and every secret stay.

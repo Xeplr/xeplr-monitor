@@ -181,8 +181,12 @@ function packageDir(name) {
  * so it always names the release that is running, whatever the env file
  * says; the installer passes it to its migrate step the same way.
  */
+// The packages' permission files first, then the app's: the app's may grant
+// the packages' rows (migrations-auth/0011 gives jobs' groups to Admin and
+// Editor), which only works once those rows exist. On a fresh install the
+// other order granted nothing — the ledger runs each file once.
 function authMigrations() {
-  return [path.join(__dirname, 'migrations-auth'), path.join(packageDir('@xeplr/jobs'), 'migrations-auth'), path.join(packageDir('@xeplr/backups'), 'migrations-auth')];
+  return [path.join(packageDir('@xeplr/jobs'), 'migrations-auth'), path.join(packageDir('@xeplr/backups'), 'migrations-auth'), path.join(__dirname, 'migrations-auth')];
 }
 
 function config(apiDir, env, opts) {
