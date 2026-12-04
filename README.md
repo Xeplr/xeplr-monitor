@@ -44,6 +44,8 @@ Each route checks its own permission (`requireApi` from `@xeplr/base-apis`) agai
 | `monitor:control` | start, stop, restart, kill | Super Admin, CompanyAdmin, Admin, Editor |
 | `monitor:manage` | add, edit, remove a watched service | Super Admin, CompanyAdmin, Admin |
 | `monitor:audit` | the audit log | Super Admin, CompanyAdmin, Admin |
+| `jobs:view`, `jobs:create`, `jobs:run` | the Jobs page: see, make and run backup jobs | Super Admin, CompanyAdmin, Admin, Editor, Creator (Viewer: `jobs:view` only) |
+| `jobs:manage` | pause and resume a schedule | Super Admin, CompanyAdmin, Admin |
 
 A route somebody's roles do not include answers 403, and the page says so.
 
@@ -183,6 +185,7 @@ npm test          # at the root: the API's tests (api/test)
 ```
 
 - `test/apiRoleMappings.test.cjs` — the auth catalog built from `migrations-auth`: every route `routes/monitor.js` checks has its `apis` row, every row a group, every group a role besides Super Admin, and the Monitor menu row is the key the side rail uses.
+- `test/authMigrations.test.cjs` — the permission files run as on a fresh install, into an empty auth database, in `authMigrations()`'s order (the packages' first, then the app's): Admin gets all of jobs, Editor all but pause/resume, Viewer only sees.
 - `test/catalog.test.cjs` — what the API registers with auth (`routes/catalog.js`) is exactly what its routers serve, listed from the real routers; every label is an `apis` row of `migrations-auth` in the route's group; the backups and jobs routers are mounted with their own catalogs.
 - `test/systemd.test.cjs` — `lib/systemd` against a real systemd: a small unit written into `/run/systemd/system`, then read (what runs it, memory against its limit, CPU %, its processes), followed, searched, restarted, killed, stopped and started; and `deploy/control.sh` through sudo — refusing a name that is not plain, an option, another action, a second name — then starting, restarting, killing and stopping a service; and `test/host.test.cjs` — the Home page's numbers: memory the way `free` counts it, CPU use from two readings, and on Linux the same figures as `free -b` and `df` on that machine. Needs Linux with systemd and passwordless sudo — GitHub's ubuntu runners have both, so CI runs it; elsewhere it is skipped and says why.
 

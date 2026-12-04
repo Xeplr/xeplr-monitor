@@ -44,12 +44,12 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 - The install → `deploy/install.sh`, `deploy/deploy.js`
 
 ## Rules and traps
-- A release is `npm install` of the package (`$PKG` = releases/<t>/node_modules/@xeplr/monitor) with links `api`, `ui` beside it; never copy or build on the server. Paths to a dependency are found at run time (`bin-of.cjs`, `setup.schema.js` `packageDir`/`authMigrations`), never `api/node_modules/...` — the packages sit beside the package. bin/auth.js sets XEPLR_AUTH_MIGRATIONS from `authMigrations()` itself (a stored path could name another release). `envFileFor` walks up to `releases/` (both layouts).
+- A release is `npm install` of the package (`$PKG` = releases/<t>/node_modules/@xeplr/monitor) with links `api`, `ui` beside it; never copy or build on the server. Paths to a dependency are found at run time (`bin-of.cjs`, `setup.schema.js` `packageDir`/`authMigrations`), never `api/node_modules/...` — the packages sit beside the package. bin/auth.js sets XEPLR_AUTH_MIGRATIONS from `authMigrations()` itself (a stored path could name another release). Its order is jobs', backups', then the app's: an app file may grant a package's rows (0011), which exist only after the package's file ran (`test/authMigrations.test.cjs` runs them into an empty database). `envFileFor` walks up to `releases/` (both layouts).
 - The services run as `xeplr-monitor`: their Node is `SERVICE_NODE` in install.sh, the first of the caller's Node, /usr/bin/node, /usr/local/bin/node that THAT user can run (nvm's in /root fails with 203/EXEC "Permission denied"). Never write the caller's `$NODE` into a unit.
 - Published to npm: a new top-level folder the install needs goes into `package.json` `files`, and nothing secret or local may match it (`npm pack --dry-run` before a release; `*.env` in api/ is excluded, `ui/.env` holds only dev ports). Install/update docs use `npx @xeplr/monitor`, never git clone (servers reach npm, not GitHub).
 - App settings (`settings:app`) is the one group mapped to Super Admin alone — `system` scope; the mapping test allows only those.
 - The deployed env file is owned by `xeplr-monitor` (600, folder 700): the setup page and App settings rewrite it atomically. Never print a secret, the setup code or FIRST_LOGIN.
-- Every route has its `apis` row, group and role grants in the same change. Super Admin and CompanyAdmin get everything; Admin everything; Editor view + control; Creator and Viewer view.
+- Every route has its `apis` row, group and role grants in the same change. Super Admin and CompanyAdmin get everything; Admin everything; Editor view + control; Creator and Viewer view. Jobs: jobs' own migrations grant Super Admin/CompanyAdmin/Creator/Viewer; `migrations-auth/0011` adds Admin (all) and Editor (view, create, run).
 - sudoers allows one command, `deploy/control.sh` as `/usr/local/libexec/xeplr-monitor-control`, which checks the action and the name itself. Who may control which service is decided by roles, not a pattern. Never a wildcard in sudoers (sudo-rs refuses it; classic sudo's `*` matches spaces).
 - Use the xeplr packages, never a local copy: a missing helper goes into that package and is released first (e.g. `requireApi` in `@xeplr/base-apis`, `authEventStream` in `@xeplr/ui-account`).
 - Pages are web only (`ui/pages.json`, with the reason). Before writing any other page by hand, say so and ask whether it should be a screen instead.
@@ -62,6 +62,7 @@ Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-datab
 
 ## Test
 - `npm test` at the root (= `cd api && node --test test/*.test.cjs`). One `npm install` at the root: the API's packages are the package's.
+- `api/test/authMigrations.test.cjs` — auth's + `authMigrations()` files into an EMPTY auth DB (fresh install): Admin all of jobs, Editor all but `jobs:manage`, Viewer `jobs:view`. Real Postgres.
 - `api/test/catalog.test.cjs` — `routes/catalog.js` == the real routers (auth `catalogCheck`), labels are migrations-auth rows in the route's group. No DB.
 - `api/test/apiRoleMappings.test.cjs` — catalog from `migrations-auth`: every `requireApi` name has a row, a group, a role besides Super Admin. No DB.
 - `api/test/appSettings.test.cjs` — the route in-process on a real Postgres: permission + Super Admin (CompanyAdmin refused), no secret in the answer, save → env file + `settings_audit` row + restart; `setup.verify` on a login this key cannot read. Skipped without Postgres.
