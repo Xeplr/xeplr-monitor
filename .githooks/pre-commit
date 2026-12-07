@@ -1,12 +1,14 @@
 #!/bin/sh
-# WEB-ONLY PAGES, SAID OUT LOUD on every commit — never a block.
+# EVERY PAGE ACCOUNTED FOR, on every commit.
 #
-# ui/pages.json lists every page: drawn from screen documents (works in any
-# renderer, a phone app included) or hand-written for the browser ("webOnly",
-# with the reason). This prints a warning for each web-only page and for any
-# route nobody listed. Installed by `npm install` in ui/ (its "prepare" sets
-# git's hooksPath to .githooks).
+# ui/pages.json lists every page: drawn from screen documents or written by
+# hand for the browser ("webOnly", with the reason the person agreed to). A
+# listed web-only page is printed as a warning; a route nobody listed, a listed
+# page that is gone, or a web-only page with no reason fails the commit.
+# Installed by `npm install` in ui/ (its "prepare" sets git's hooksPath).
 if [ -x ui/node_modules/.bin/xeplr-factory ]; then
-  ui/node_modules/.bin/xeplr-factory pages ui
+  ui/node_modules/.bin/xeplr-factory pages ui --check || exit 1
+else
+  echo "pre-commit: ui/node_modules is missing, so the page check did not run — npm install in ui/" >&2
 fi
 exit 0
