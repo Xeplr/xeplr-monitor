@@ -3,7 +3,7 @@
 A xeplr app (made with `@xeplr/cli`): `api/` (Node, `@xeplr/base-apis`, sign-in by `@xeplr/auth`) and
 `ui/` (React + Vite, `@xeplr/ui-account`). **Home** shows the server (memory GB, CPU, disks, uptime);
 **Monitor** shows and controls systemd services; **Backup connections** + **Jobs** back up databases
-and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The pages are
+and its own data folder to S3 or a Google Drive shared drive with `@xeplr/backups`, run by `@xeplr/jobs`. The pages are
 `@xeplr/ui-monitor`'s / `@xeplr/ui-jobs`' — this app only mounts them. Read README.md first (how it works, who may do what, the deploy).
 
 ## Where things are
@@ -29,7 +29,7 @@ and its own data folder to S3 with `@xeplr/backups`, run by `@xeplr/jobs`. The p
 
 ## Flow
 UI page (`@xeplr/ui-monitor`) → `ui/src/api/monitor.js` → `/api/monitor/services/:unit/restart` → `requireApi(API.control)` → `systemd.act()` → `sudo -n` + `MONITOR_CONTROL_COMMAND` (`/usr/local/libexec/xeplr-monitor-control`, set by `deploy/settings.cjs`; `deploy/control.sh` re-checks) → `services.audit()`. `MONITOR_SUDO` = actions | all | none (`systemd.configure()`, called in `routes/monitor.js`).
-Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-database` / `backup-folder` (`@xeplr/backups`) → `db-dump` / `folder-archive` / `s3-upload` (`@xeplr/actions`).
+Backups: Jobs page → `/api/jobs` → `@xeplr/jobs` scheduler → `backup-database` / `backup-folder` (`@xeplr/backups`) → `db-dump` / `folder-archive` / `s3-upload` or `drive-upload` (`@xeplr/actions`).
 
 ## To change X, edit Y
 - A route → `api/routes/monitor.js` with `requireApi('<name>')` + name in `API`, AND its line in `api/routes/catalog.js` (group + `label`), AND its `apis` row (name, group) + role grants in a new `api/migrations-auth/000N_*.sql`, same change (`apiRoleMappings.test.cjs` / `catalog.test.cjs` fail otherwise)
