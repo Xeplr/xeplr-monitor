@@ -1,7 +1,7 @@
 // THE BACKUP JOBS — @xeplr/jobs, in their own database (DB_JOBS), run by this
 // API, with @xeplr/backups' two actions: backup-database (databases on a
-// saved server → S3) and backup-folder (folders of THIS APP'S OWN data folder
-// → S3). Each job is set on the Jobs page (@xeplr/ui-jobs), on its schedule.
+// saved server → S3 or Google Drive) and backup-folder (folders of THIS APP'S
+// OWN data folder → S3 or Google Drive). Each job is set on the Jobs page (@xeplr/ui-jobs), on its schedule.
 //
 // A job holds the connections' ids; @xeplr/backups' resolveConnection fills
 // in the logins only for the run, so no password is in a job or its history.

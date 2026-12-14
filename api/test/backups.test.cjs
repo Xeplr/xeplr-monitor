@@ -10,7 +10,8 @@ test('@xeplr/backups: both actions, and every step they run in the installed @xe
   var backups = require('@xeplr/backups');
   assert.deepStrictEqual(Object.values(backups.actions).map(function(a) { return a.name; }), ['backup-database', 'backup-folder']);
   var b = require('@xeplr/actions').builtins;
-  assert.deepStrictEqual([b.dbDump && b.dbDump.name, b.s3Upload && b.s3Upload.name, b.folderArchive && b.folderArchive.name], ['db-dump', 's3-upload', 'folder-archive']);
+  assert.deepStrictEqual([b.dbDump && b.dbDump.name, b.s3Upload && b.s3Upload.name, b.folderArchive && b.folderArchive.name, b.driveUpload && b.driveUpload.name], ['db-dump', 's3-upload', 'folder-archive', 'drive-upload']);
+  assert.deepStrictEqual(backups.connections.TARGET_KINDS, ['s3', 'drive'], 'a backup can go to S3 or Google Drive');
 });
 
 test('one copy of @xeplr/actions and @xeplr/db — the package\'s are this app\'s', function() {

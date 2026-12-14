@@ -41,9 +41,9 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1168.0",
     "@aws-sdk/lib-storage": "^3.1168.0",
-    "@xeplr/actions": "^2.2.4",
+    "@xeplr/actions": "^2.18.0",
     "@xeplr/auth": "^1.11.0",
-    "@xeplr/backups": "^0.2.1",
+    "@xeplr/backups": "^0.3.0",
     "@xeplr/base-apis": "^3.3.0",
     "@xeplr/cli": "^0.3.8",
     "@xeplr/db": "^1.1.0",

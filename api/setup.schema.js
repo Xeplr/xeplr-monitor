@@ -93,7 +93,7 @@ function about(encrypt, decrypt) {
       derive: function() { return authMigrations().join(','); },
       label: 'Sign-in permission files', locked: 'The permission files this app ships, in order.' },
 
-    XEPLR_DATA_DIR: { where: 'path', label: 'Data folder', help: 'Absolute path, e.g. /var/lib/xeplr-monitor/data — where a backup is written before it goes to S3.' },
+    XEPLR_DATA_DIR: { where: 'path', label: 'Data folder', help: 'Absolute path, e.g. /var/lib/xeplr-monitor/data — where a backup is written before it goes to S3 or Google Drive.' },
     REDIS_HOST: { optional: true, label: 'Redis server', help: 'Where sign-in keeps its sessions. Empty means localhost.' },
     REDIS_PORT: { optional: true, label: 'Redis port', help: 'Empty means 6379.' },
     REDIS_PASSWORD: { optional: true, secret: true, label: 'Redis password' },
