@@ -31,6 +31,17 @@ test('numbered request lines pair up: a → with no ← is still running', funct
   assert.equal(running.apply(s, line('a line that only mentions → GET /x #3 in passing, then more')), false, 'only a whole request line counts');
 });
 
+test('a stream says so and is marked, not counted as stuck', function() {
+  var s = state();
+  running.apply(s, line('[x] [INFO] → GET /events #7'));
+  running.apply(s, line('[x] [INFO] → GET /dashboards/b1/run #8'));
+  assert.equal(running.apply(s, line('[x] [INFO] ⇢ GET /events #7 stream')), true);
+  assert.equal(s.open.get('7').stream, true, 'the live channel is marked');
+  assert.ok(!s.open.get('8').stream, 'an ordinary request is not');
+  assert.equal(running.apply(s, line('[x] [INFO] ⇢ GET /events #99 stream')), true, 'a stream line for a request not seen changes nothing');
+  assert.equal(s.open.size, 2);
+});
+
 test('a log that lost its finished lines cannot grow without end', function() {
   var s = state();
   for (var i = 1; i <= running.MAX_OPEN + 5; i++) running.apply(s, line('→ GET /a #' + i, i));
@@ -66,6 +77,7 @@ test('a real service: the held request is named, the answered one is not, and th
     "var mw = logs.requestLogger();",
     "http.createServer(function(req, res) { mw(req, res, function() {",
     "  if (req.url === '/fast') return res.end('ok');",
+    "  if (req.url === '/events') { res.setHeader('Content-Type', 'text/event-stream'); res.flushHeaders(); res.write('data: hi\\n\\n'); return; }",
     // Held: JavaScript busy for 60 s, letting the loop breathe between slices so
     // the service still answers — as a board run that crunches rows does.
     "  var end = Date.now() + 60000;",
@@ -81,6 +93,7 @@ test('a real service: the held request is named, the answered one is not, and th
     assert.equal(started.state, 'active');
     var base = 'http://127.0.0.1:' + port;
     for (var i = 0; i < 50; i++) { try { await fetch(base + '/fast?token=secret'); break; } catch (e) { await wait(100); } }
+    fetch(base + '/events', { signal: held.signal }).catch(function() {});
     fetch(base + '/boards/b1/run?token=secret', { signal: held.signal }).catch(function() {});
     await wait(1500);
 
@@ -96,13 +109,15 @@ test('a real service: the held request is named, the answered one is not, and th
 
     var doing = await running.running(unit, st);
     assert.equal(doing.numbered, true, 'its @xeplr/logs numbers its request lines');
-    assert.deepEqual(doing.requests.map(function(r) { return r.method + ' ' + r.path; }), ['GET /boards/b1/run'], 'the held one only, without its query string');
-    assert.ok(doing.requests[0].runningMs >= 1000, 'running for a while: ' + doing.requests[0].runningMs);
+    var work = doing.requests.filter(function(r) { return !r.stream; });
+    assert.deepEqual(work.map(function(r) { return r.method + ' ' + r.path; }), ['GET /boards/b1/run'], 'the held one only, without its query string');
+    assert.deepEqual(doing.requests.filter(function(r) { return r.stream; }).map(function(r) { return r.path; }), ['/events'], 'the live channel listed, marked as a stream');
+    assert.ok(work[0].runningMs >= 1000, 'running for a while: ' + work[0].runningMs);
 
     // Read again: only the new lines are read, and the held one is still there.
     await fetch(base + '/fast');
     var again = await running.running(unit, await systemd.status(unit));
-    assert.deepEqual(again.requests.map(function(r) { return r.path; }), ['/boards/b1/run'], 'a new answered request changes nothing');
+    assert.deepEqual(again.requests.filter(function(r) { return !r.stream; }).map(function(r) { return r.path; }), ['/boards/b1/run'], 'a new answered request changes nothing');
 
     // A restart is a new process: what the old one had open is gone with it.
     var restarted = await systemd.act(unit, 'restart');

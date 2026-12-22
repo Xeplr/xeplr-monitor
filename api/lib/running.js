@@ -11,6 +11,9 @@ var systemd = require('./systemd');
 
 var START = /(?:^|\s)→\s+([A-Z]+)\s+(\S+)\s+#(\d+)\s*$/;
 var END = /(?:^|\s)←\s+[A-Z]+\s+\S+\s+\d{3}\s+\d+(?:\.\d+)?\s?ms\s+#(\d+)\s*$/;
+// @xeplr/logs 1.2+: a response that became a server-sent event stream (a
+// page's live channel) says so once — open on purpose, never "stuck".
+var STREAM = /(?:^|\s)⇢\s+[A-Z]+\s+\S+\s+#(\d+)\s+stream\s*$/;
 var LOOK_BACK_MS = 6 * 60 * 60 * 1000;   // a first read goes back at most this far
 var MAX_OPEN = 200;
 var READ_MS = 10 * 1000;
@@ -27,13 +30,15 @@ function apply(s, e) {
   }
   var n = END.exec(e.message);
   if (n) { s.open.delete(n[1]); return true; }
+  var st = STREAM.exec(e.message);
+  if (st) { var o = s.open.get(st[1]); if (o) o.stream = true; return true; }
   return false;
 }
 
 /**
  * The requests a unit's main process has started and not finished, the
  * longest running first: { numbered, requests: [{ method, path, startedAt,
- * runningMs }] }. `numbered` false: no numbered request line seen yet (an
+ * runningMs, stream }] } (stream: a live channel, open on purpose). `numbered` false: no numbered request line seen yet (an
  * app on an older @xeplr/logs, or no request since it started). The path
  * leaves out the query string, which may carry a token.
  */
@@ -52,9 +57,9 @@ async function running(unit, st, now) {
   });
   if (read && read.cursor) s.cursor = read.cursor;
   var requests = Array.from(s.open.values()).sort(function(a, b) { return a.at - b.at; }).map(function(r) {
-    return { method: r.method, path: String(r.url).split(/[?#]/)[0], startedAt: new Date(r.at).toISOString(), runningMs: Math.max(0, t - r.at) };
+    return { method: r.method, path: String(r.url).split(/[?#]/)[0], startedAt: new Date(r.at).toISOString(), runningMs: Math.max(0, t - r.at), stream: Boolean(r.stream) };
   });
   return { numbered: s.numbered, requests: requests };
 }
 
-module.exports = { running: running, apply: apply, START: START, END: END, MAX_OPEN: MAX_OPEN };
+module.exports = { running: running, apply: apply, START: START, END: END, STREAM: STREAM, MAX_OPEN: MAX_OPEN };
