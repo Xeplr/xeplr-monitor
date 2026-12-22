@@ -17,7 +17,8 @@
     {
       "path": "/jobs",
       "menu": "Jobs",
-      "reason": "@xeplr/ui-jobs' own pages: the backup jobs' schedules and runs."
+      "reason": "@xeplr/ui-jobs' own pages: the backup jobs' schedules and runs.",
+      "declaredBy": "@xeplr/ui-jobs registerJobsUI"
     },
     {
       "path": "/connections",
@@ -27,7 +28,7 @@
     {
       "path": "/settings/app",
       "menu": "App settings",
-      "reason": "@xeplr/ui-setup's page: the install's own settings (database login, mail, folders) \u2014 a Super Admin tool, used on a computer."
+      "reason": "@xeplr/ui-setup's page: the install's own settings (database login, mail, folders) — a Super Admin tool, used on a computer."
     }
   ]
 }

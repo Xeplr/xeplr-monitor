@@ -48,6 +48,7 @@ exports.monitor = {
     on('POST', '/services/:unit/:action', 'monitor:control', monitorApi.control),
     on('GET', '/services/:unit/logs', 'monitor:view', monitorApi.logs),
     on('GET', '/services/:unit/logs/live', 'monitor:view', monitorApi.live),
+    on('GET', '/services/:unit/doing', 'monitor:view', monitorApi.doing),
     on('GET', '/services/:unit/history', 'monitor:view', monitorApi.history),
     on('GET', '/history', 'monitor:view', monitorApi.serverHistory),
     on('GET', '/traffic', 'monitor:view', monitorApi.traffic),

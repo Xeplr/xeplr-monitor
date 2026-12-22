@@ -11,6 +11,7 @@
 //   GET    /services/:unit/logs/live    the log as it is written (server-sent events)
 //   GET    /audit                       ?limit= — who did what, newest first
 //   GET    /services/:unit/history      ?from=&to= — memory, CPU, spikes, log counts, requests over time
+//   GET    /services/:unit/doing        what it is doing now: its busiest threads, the requests still running
 //   GET    /history                     ?from=&to= — the server's memory and CPU over time
 //   GET    /traffic                     ?unit=&from=&to=&limit= — requests by address, the busiest first
 //
@@ -26,6 +27,7 @@ var systemd = require('../lib/systemd');
 var services = require('../lib/services');
 var host = require('../lib/host');
 var stats = require('../lib/stats');
+var running = require('../lib/running');
 var { stoppable } = require('@xeplr/base-apis').genericController;
 
 // The `apis` rows these routes are checked against — the same names as
@@ -43,7 +45,8 @@ var API = {
   audit: 'Read the monitor audit log',
   history: 'View service history',
   serverHistory: 'View server history',
-  traffic: 'View service requests'
+  traffic: 'View service requests',
+  doing: 'See what a service is doing'
 };
 
 // A read of the history on one held connection: the person leaving the page
@@ -174,6 +177,18 @@ router.get('/services/:unit/logs/live', requireApi(API.live), answer(async funct
     stop();
     live.set(me, Math.max((live.get(me) || 1) - 1, 0));
   });
+}));
+
+// What a service is doing now — the page asks every few seconds while a
+// service is open: where its CPU goes (thread by thread, lib/systemd.js
+// threads) and which requests it is in the middle of (lib/running.js, from
+// @xeplr/logs' numbered request lines).
+router.get('/services/:unit/doing', requireApi(API.doing), answer(async function(req) {
+  var unit = await unitOf(req);
+  var st = await systemd.status(unit);
+  var now = Date.now();
+  var inFlight = await running.running(unit, st, now).catch(function(e) { return { numbered: false, requests: [], error: e.message }; });
+  return { unit: unit, at: new Date(now).toISOString(), cpuPercent: st.cpuPercent, threads: systemd.threads(st, 12), numbered: inFlight.numbered, requests: inFlight.requests, requestsError: inFlight.error || null };
 }));
 
 router.get('/services/:unit/history', requireApi(API.history), history(async function(req, stopper) {

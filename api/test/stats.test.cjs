@@ -79,7 +79,7 @@ test('a journal line, the reader\'s arguments, /proc/stat as ticks', function() 
   var host = require('../lib/host');
   // As journalctl -o json --output-fields=MESSAGE,PRIORITY prints them.
   var line = '{"__CURSOR":"s=a1;i=2f","__REALTIME_TIMESTAMP":"1764756036123456","__MONOTONIC_TIMESTAMP":"1","_BOOT_ID":"b","PRIORITY":"3","MESSAGE":"[ERROR] boom"}';
-  assert.deepEqual(systemd.entryOf(line), { at: 1764756036123, priority: 3, message: '[ERROR] boom', cursor: 's=a1;i=2f' });
+  assert.deepEqual(systemd.entryOf(line), { at: 1764756036123, priority: 3, message: '[ERROR] boom', cursor: 's=a1;i=2f', pid: null }, 'pid: only when read withPid');
   var bytes = '{"__CURSOR":"c","__REALTIME_TIMESTAMP":"1000000","MESSAGE":[104,105,255]}';
   assert.deepEqual([systemd.entryOf(bytes).message.slice(0, 2), systemd.entryOf(bytes).priority], ['hi', 6], 'not UTF-8: the bytes read, info by default');
   assert.equal(systemd.entryOf('-- No entries --'), null);
