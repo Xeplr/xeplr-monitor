@@ -90,6 +90,7 @@ Read back, by `monitor:view` (`migrations-auth/0010`):
 
 | Route | Answers |
 |---|---|
+| `GET /api/monitor/services/:unit/doing` | what it is doing now: its busiest threads (CPU % since the last reading, from `/proc/<pid>/task`) and the requests it has started and not finished (from `@xeplr/logs` 1.1+ numbered request lines in its journal: a `→ … #n` with no `← … #n`), longest first. `numbered` false: no numbered line seen (an older `@xeplr/logs`, or no request yet) |
 | `GET /api/monitor/services/:unit/history?from=&to=` | per step: memory (highest, average), spike, limit, swap, CPU (highest, average), threads, restarts, readings not running; log lines, warnings, errors; requests, failed (5xx), refused (4xx), average and slowest time |
 | `GET /api/monitor/history?from=&to=` | the server per step: memory total, used (highest, average), least available, cache, swap, CPU, load |
 | `GET /api/monitor/traffic?unit=&from=&to=&limit=` | requests by address over the range, busiest first (at most 1,000) |

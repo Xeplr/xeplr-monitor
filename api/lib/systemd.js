@@ -238,6 +238,51 @@ function forgetGone(alive) {
   lastProcCpu.forEach(function(v, key) { if (!alive.has(Number(key.split(':')[0]))) lastProcCpu.delete(key); });
 }
 
+// ── its threads ───────────────────────────────────────────────────────────
+// Which thread of a process the CPU goes to says WHERE the work is: a Node
+// service's main thread (its id is the process id) is its JavaScript; the
+// others are Node's own helpers (libuv-worker: files, encryption, zip; "V8
+// …": memory clean-up and compiling) or a native library's (DuckDB's threads
+// keep the process' name). Read from /proc/<pid>/task, which any user may
+// read. CPU % needs two readings, like a process's: the first poll says null.
+var MAX_THREADS = 400;
+var lastThreadCpu = new Map();
+
+/** One thread from /proc/<pid>/task/<tid>/stat, or null once it is gone. */
+function threadOf(pid, tid, at) {
+  var stat = readText('/proc/' + pid + '/task/' + tid + '/stat');
+  if (!stat) return null;
+  var f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  var cpuMs = (Number(f[11]) + Number(f[12])) * 1000 / TICKS;
+  return {
+    pid: pid,
+    tid: tid,
+    name: stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')')),
+    main: tid === pid,
+    state: f[0],
+    cpuSeconds: Math.round(cpuMs / 10) / 100,
+    cpuPercent: cpuPercent(lastThreadCpu, pid + ':' + tid + ':' + f[19], cpuMs, at)
+  };
+}
+
+/**
+ * The threads of every process of a unit, the busiest first (most CPU since
+ * the last reading, then most CPU in all), at most `limit` of them.
+ */
+function threads(st, limit) {
+  var at = Date.now();
+  var out = [];
+  (st && st.cgroup ? pidsIn(st.cgroup).slice(0, MAX_PROCESSES) : []).forEach(function(pid) {
+    var tids = [];
+    try { tids = fs.readdirSync('/proc/' + pid + '/task'); } catch (e) { return; }
+    tids.slice(0, MAX_THREADS).forEach(function(t) { var th = threadOf(pid, Number(t), at); if (th) out.push(th); });
+  });
+  var alive = new Set(out.map(function(t) { return t.pid + ':' + t.tid; }));
+  lastThreadCpu.forEach(function(v, key) { if (!alive.has(key.split(':').slice(0, 2).join(':'))) lastThreadCpu.delete(key); });
+  out.sort(function(a, b) { return (b.cpuPercent || 0) - (a.cpuPercent || 0) || b.cpuSeconds - a.cpuSeconds; });
+  return out.slice(0, limit || 12);
+}
+
 var LEVELS = { 0: 'error', 1: 'error', 2: 'error', 3: 'error', 4: 'warn', 5: 'info', 6: 'info', 7: 'debug' };
 
 /** One journal entry (journalctl -o json) as a log line. */
@@ -352,15 +397,15 @@ function readNew(unit, o, onEntry) {
   });
 }
 
-/** journalctl's arguments for readNew: after the cursor, or since a time (default a minute ago). */
+/** journalctl's arguments for readNew: after the cursor, or since a time (default a minute ago); withPid adds each line's process. */
 function readArgs(unit, o) {
-  var argv = ['-u', unitName(unit), '-o', 'json', '--no-pager', '--output-fields=MESSAGE,PRIORITY'];
+  var argv = ['-u', unitName(unit), '-o', 'json', '--no-pager', '--output-fields=MESSAGE,PRIORITY' + (o && o.withPid ? ',_PID' : '')];
   if (o && o.cursor) argv.push('--after-cursor', String(o.cursor));
   else argv.push('--since', stamp((o && o.since) || new Date(Date.now() - 60000), 'since'));
   return argv;
 }
 
-/** One line of `journalctl -o json` → { at (ms), priority, message, cursor }, or null. */
+/** One line of `journalctl -o json` → { at (ms), priority, message, cursor, pid }, or null (pid: only when read withPid). */
 function entryOf(text) {
   if (!text) return null;
   var e;
@@ -371,7 +416,8 @@ function entryOf(text) {
     at: Math.floor(Number(e.__REALTIME_TIMESTAMP) / 1000),
     priority: e.PRIORITY === undefined ? 6 : Number(e.PRIORITY),
     message: msg === undefined || msg === null ? '' : String(msg),
-    cursor: e.__CURSOR || null
+    cursor: e.__CURSOR || null,
+    pid: e._PID ? Number(e._PID) : null
   };
 }
 
@@ -384,4 +430,4 @@ function selfUnit() {
   } catch (e) { return null; }
 }
 
-module.exports = { configure: configure, unitName: unitName, status: status, act: act, processes: processes, forgetGone: forgetGone, commandsOf: commandsOf, logs: logs, follow: follow, readNew: readNew, readArgs: readArgs, entryOf: entryOf, selfUnit: selfUnit, lineOf: lineOf, ACTIONS: ACTIONS, MAX_LINES: MAX_LINES };
+module.exports = { configure: configure, unitName: unitName, status: status, act: act, processes: processes, forgetGone: forgetGone, threads: threads, threadOf: threadOf, commandsOf: commandsOf, logs: logs, follow: follow, readNew: readNew, readArgs: readArgs, entryOf: entryOf, selfUnit: selfUnit, lineOf: lineOf, ACTIONS: ACTIONS, MAX_LINES: MAX_LINES };
