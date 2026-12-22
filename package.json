@@ -47,7 +47,7 @@
     "@xeplr/base-apis": "^3.3.0",
     "@xeplr/cli": "^0.3.8",
     "@xeplr/db": "^1.1.0",
-    "@xeplr/jobs": "^3.3.0",
+    "@xeplr/jobs": "^3.4.1",
     "@xeplr/setup": "^0.2.0",
     "@xeplr/utils": "^1.0.11",
     "dotenv": "^17.4.2",
