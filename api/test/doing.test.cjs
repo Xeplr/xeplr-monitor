@@ -114,6 +114,7 @@ test('a real service: the held request is named, the answered one is not, and th
     try { execFileSync('sudo', ['-n', 'systemctl', 'reset-failed', unit], { stdio: 'ignore' }); } catch (e) { /* not failed */ }
     execFileSync('sudo', ['-n', 'rm', '-f', '/run/systemd/system/' + unit]);
     execFileSync('sudo', ['-n', 'systemctl', 'daemon-reload']);
-    fs.rmSync(dir, { recursive: true, force: true });
+    // The service ran as root in this folder (its logs may be there): removed as root.
+    try { execFileSync('sudo', ['-n', 'rm', '-rf', dir]); } catch (e) { /* left in /tmp */ }
   }
 });
