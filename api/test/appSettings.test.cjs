@@ -34,7 +34,7 @@ test('App settings: Super Admin only, saves into the env file, audits by name, r
     REDIS_PREFIX: 'xeplr-monitor:', AUTH_TENANT_HEADER: 'none', AUTH_REGISTER_ROLES: 'Viewer',
     AUTH_ACTIVATION_URL: 'https://m.local/auth/activate', AUTH_RESET_URL: 'https://m.local/auth/reset-password', AUTH_INVITE_URL: 'https://m.local/auth/accept-invite',
     XEPLR_MONITOR_PORT: '19402', DB_API: tag + '_api', XEPLR_MONITOR_CONNECTION: conn, AUTH_DB_CONNECTION_INFO_ENCRYPTED: conn,
-    DB_JOBS: tag + '_jobs', XEPLR_DATA_DIR: dir, LOG_DIR: dir
+    DB_JOBS: tag + '_jobs', XEPLR_DATA_DIR: dir, LOG_DIR: dir, AUTH_ROUTES: 'closed'
   };
   setup.envFile.setValues(envFile, values);
   Object.assign(process.env, values);
