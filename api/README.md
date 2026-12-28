@@ -69,3 +69,4 @@ Every one is described in `setup.schema.js` (`@xeplr/setup`): generated (`ENCRYP
 | `AUTH_SUPER_ADMIN_EMAIL` / `_PASSWORD` | the first account — created once, when the sign-in database is first set up |
 | `AUTH_ACTIVATION_URL`, `AUTH_INVITE_URL`, `AUTH_RESET_URL` | the UI pages the emailed links open |
 | `AUTH_REGISTER_ROLES` | the role a new sign-up gets (`Viewer`). Registration needs email (`EMAIL_PROVIDER`); without it, people are added by an admin |
+| `AUTH_ROUTES` | `closed` (read by the sign-in service): a route with no `apis` row, or no role mapped, is refused (403). Every route of this API has one, in its group (`migrations-auth/0013`), and `test/catalog.test.cjs` fails on a gap |
