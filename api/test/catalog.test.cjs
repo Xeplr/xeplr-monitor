@@ -97,3 +97,55 @@ test('every router mounts() gives the app carries a catalog equal to what it ser
     assert.deepEqual(listed(mounts[at].catalog), served(mounts[at].router), at + ': its catalog is what its router serves');
   });
 });
+
+// AUTH RUNS AUTH_ROUTES=closed: a request no `apis` row matches, or whose row
+// no role holds, is refused to everyone. So the whole API as app.js mounts it
+// (/api/app-settings, then mounts()) is listed from the REAL routers, and the
+// catalog is the one the REAL permission files make on a fresh install
+// (auth's own, then authMigrations() in its order, into a scratch database).
+// All four of findGaps' lists must be empty: no route without its row, no row
+// without a role or a group, nothing mapped to Super Admin alone except the
+// system-scope App settings. Real Postgres; skipped without one.
+test('every route the API serves has its apis row, a group and a role besides Super Admin', { timeout: 60000 }, async function(t) {
+  if (!(await pgAnswers())) { t.skip('no Postgres at ' + PG.host + ':' + PG.port); return; }
+  var crypto = require('crypto');
+  var dbLib = require('@xeplr/db');
+  var encrypt = require('@xeplr/utils/isomorphic/crypto').encrypt;
+  var jobs = require('@xeplr/jobs');
+  var jobsDb = 'xm_gaps_' + crypto.randomBytes(4).toString('hex');
+  var saved = { ENCRYPTION_KEY: process.env.ENCRYPTION_KEY, AUTH_SUPER_ADMIN_EMAIL: process.env.AUTH_SUPER_ADMIN_EMAIL, AUTH_SUPER_ADMIN_PASSWORD: process.env.AUTH_SUPER_ADMIN_PASSWORD };
+  process.env.ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
+  process.env.AUTH_SUPER_ADMIN_EMAIL = 'root@m.local';
+  process.env.AUTH_SUPER_ADMIN_PASSWORD = crypto.randomBytes(12).toString('hex');
+  var conn;
+  t.after(async function() {
+    if (conn && conn.destroy) await conn.destroy();
+    await dbLib.destroyAll().catch(function() {});
+    Object.keys(saved).forEach(function(k) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
+    var c = new (require('pg').Client)(Object.assign({ database: 'postgres' }, PG));
+    await c.connect();
+    await c.query('DROP DATABASE IF EXISTS "' + jobsDb + '" WITH (FORCE)');
+    await c.end();
+  });
+  conn = await jobs.init({ database: jobsDb, connection: PG, defaultActions: false });
+
+  // The API as app.js mounts it.
+  var cfg = require('../setup.schema.js').config(path.join(__dirname, '..'), {});
+  var api = express();
+  api.use('/api/app-settings', appSettings(Object.assign({}, cfg, { env: {} })));
+  var mounts = base.mounts();
+  Object.keys(mounts).forEach(function(at) { api.use(at, mounts[at].router); });
+  var listedApi = check.listRoutes(api);
+  assert.deepEqual(listedApi.unknown, [], 'every router was built after recordRoutes');
+  assert.ok(listedApi.routes.length >= 40, 'the routes were found (' + listedApi.routes.length + ')');
+
+  await dbLib.resolveConfig('auth', await encrypt(JSON.stringify(PG), process.env.ENCRYPTION_KEY));
+  var cat = await check.buildCatalog({ connectionName: 'auth', dirs: require('../setup.schema.js').authMigrations() });
+  var gaps = check.findGaps({ routes: listedApi.routes, catalog: cat, publicPaths: require('../app').PUBLIC_PATHS });
+  assert.deepEqual(gaps, { notInCatalog: [], unmapped: [], superAdminOnly: [], noGroup: [] });
+
+  // The only rows Super Admin holds alone are App settings', system scope.
+  var alone = cat.filter(function(r) { return /^(GET|POST|PATCH|DELETE) \/(api|whoami|$)/.test(r.name) && r.roles.length === 1; });
+  alone.forEach(function(r) { assert.equal(r.scope, 'system', r.name + ' is Super Admin\'s alone and not system scope'); });
+  assert.deepEqual(alone.map(function(r) { return r.name; }).sort(), ['GET /api/app-settings', 'POST /api/app-settings', 'POST /api/app-settings/check']);
+});

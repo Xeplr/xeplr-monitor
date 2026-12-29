@@ -62,7 +62,8 @@ test('every non-public api has a group and a role besides Super Admin', function
 
 test('App settings: system-scope APIs and its menu, Super Admin only — never a company admin', function() {
   var rows = apiRows().filter(function(r) { return r.system; });
-  assert.deepEqual(rows.map(function(r) { return r.name; }).sort(), ['Check app settings', 'Save app settings', 'View app settings']);
+  // Its three label rows (0009) and the three `METHOD /path` rows the gate matches (0013).
+  assert.deepEqual(rows.map(function(r) { return r.name; }).sort(), ['Check app settings', 'GET /api/app-settings', 'POST /api/app-settings', 'POST /api/app-settings/check', 'Save app settings', 'View app settings']);
   rows.forEach(function(r) { assert.equal(r.group, 'settings:app'); });
   var file = fs.readFileSync(path.join(dir, '0009_app_settings.sql'), 'utf8');
   assert.match(file, /r\.name = 'Super Admin'/);

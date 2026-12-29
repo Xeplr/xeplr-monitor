@@ -7,8 +7,13 @@ var appSettings = require('./routes/appSettings');
 // default could only ever fire in a process that skipped that check.
 var port = process.env.XEPLR_MONITOR_PORT;
 
+// The paths the gate never asks auth about (no token to send). Prefixes, so
+// '/health' also covers '/health/anything'. test/catalog.test.cjs reads it.
+var PUBLIC_PATHS = ['/health'];
+
 module.exports = buildApp;
 module.exports.setupMode = setupMode;
+module.exports.PUBLIC_PATHS = PUBLIC_PATHS;
 
 /**
  * Core settings missing (bin/www): NO app — the setup page on this port,
@@ -34,8 +39,8 @@ function buildApp(extraRoutes, opts) {
     // its own permission (requireApi, routes/monitor.js).
     auth: {
       // The only exception, and it earns it: a health check has no token to
-      // send. Prefixes, so '/health' also covers '/health/anything'.
-      publicPaths: ['/health']
+      // send (PUBLIC_PATHS, above).
+      publicPaths: PUBLIC_PATHS
     },
     // Absolute in production (the deploy sets it); ./logs only in development.
     log: { logDir: process.env.LOG_DIR || './logs' },
