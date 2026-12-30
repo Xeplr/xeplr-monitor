@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "license": "UNLICENSED",
-  "description": "xeplr-monitor backend \u2014 @xeplr/base-apis app. Its dependencies are the package's (../package.json); this file holds its development scripts.",
+  "description": "xeplr-monitor backend — @xeplr/base-apis app. Its dependencies are the package's (../package.json); this file holds its development scripts.",
   "main": "app.js",
   "scripts": {
     "check-env": "dotenv -e development.env -- xeplr-check-env",
@@ -16,5 +16,9 @@
     "start-auth": "node ./bin/auth.js",
     "start-api": "node ./bin/www",
     "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-ses": "^3.1200.0",
+    "@aws-sdk/client-sesv2": "^3.1200.0"
   }
 }
